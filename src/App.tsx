@@ -1,3 +1,5 @@
+'use client';
+
 import React, { useState } from 'react';
 import { DbProvider, useDb } from './context/DbContext';
 import { AuthProvider } from './context/AuthContext';
@@ -24,16 +26,22 @@ import { ToastContainer, toast } from './components/Toast';
 import { useAuth } from './hooks/useAuth';
 import { useSubscription } from './hooks/useSubscription';
 
-const AppContent: React.FC = () => {
+export const AppContent: React.FC = () => {
   const { user: dbUser, settings } = useDb();
   const { user: authUser, loading: authLoading } = useAuth();
   const [currentView, setCurrentView] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [viewParams, setViewParams] = useState<Record<string, any>>({});
 
-  // Unauthenticated screen routing: 'landing' (presentation) or 'auth' (login / register)
-  const isDirectLogin = typeof window !== 'undefined' && (window.location.pathname === '/login' || window.location.pathname === '/register');
-  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'auth'>(isDirectLogin ? 'auth' : 'landing');
+  // Routing for unauthenticated state:
+  // If user explicitly asks for landing (?page=landing, #landing, or /landing), show presentation.
+  // Otherwise, default directly to 'auth' so loading straight from index.html or root goes to the ERP portal!
+  const wantsLanding = typeof window !== 'undefined' && (
+    new URLSearchParams(window.location.search).get('page') === 'landing' ||
+    window.location.hash === '#landing' ||
+    window.location.pathname === '/landing'
+  );
+  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'auth'>(wantsLanding ? 'landing' : 'auth');
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
 
   const user = authUser || dbUser;
@@ -193,11 +201,11 @@ const AppContent: React.FC = () => {
   );
 };
 
-export default function App() {
+export default function App({ children }: { children?: React.ReactNode }) {
  return (
  <AuthProvider>
   <DbProvider>
-   <AppContent />
+   {children || <AppContent />}
   </DbProvider>
  </AuthProvider>
  );

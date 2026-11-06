@@ -9,6 +9,7 @@ import {
 import { LocalUserRepository } from './LocalUserRepository';
 import { LocalSessionRepository } from './LocalSessionRepository';
 import { LocalSubscriptionRepository } from './LocalSubscriptionRepository';
+import { safeStorage } from '../../utils/storage';
 
 const PASSWORDS_KEY = 'as_user_passwords';
 const EMAIL_VERIF_CODES_KEY = 'as_email_verif_codes';
@@ -26,7 +27,7 @@ export class LocalAuthRepository implements IAuthRepository {
   }
 
   private seedDefaultPasswords(): void {
-    const raw = localStorage.getItem(PASSWORDS_KEY);
+    const raw = safeStorage.getItem(PASSWORDS_KEY);
     if (!raw) {
       const defaultPassMap: Record<string, string> = {
         'admin@atelie.com': '301310Lr',
@@ -37,17 +38,17 @@ export class LocalAuthRepository implements IAuthRepository {
         'carlos@luzdivina.com': '123456',
         'mariana@luzdivina.com': '123456'
       };
-      localStorage.setItem(PASSWORDS_KEY, JSON.stringify(defaultPassMap));
+      safeStorage.setItem(PASSWORDS_KEY, JSON.stringify(defaultPassMap));
     }
   }
 
   private getPasswords(): Record<string, string> {
-    const raw = localStorage.getItem(PASSWORDS_KEY);
+    const raw = safeStorage.getItem(PASSWORDS_KEY);
     return raw ? JSON.parse(raw) : {};
   }
 
   private savePasswords(map: Record<string, string>): void {
-    localStorage.setItem(PASSWORDS_KEY, JSON.stringify(map));
+    safeStorage.setItem(PASSWORDS_KEY, JSON.stringify(map));
   }
 
   private syncAsUser(user: UserAccount): void {
@@ -151,8 +152,8 @@ export class LocalAuthRepository implements IAuthRepository {
       photoUrl: user.photoUrl,
       permissions
     };
-    localStorage.setItem('as_user', JSON.stringify(dbUserFormat));
-    localStorage.setItem('as_active_tenant_id', dbUserFormat.tenantId);
+    safeStorage.setItem('as_user', JSON.stringify(dbUserFormat));
+    safeStorage.setItem('as_active_tenant_id', dbUserFormat.tenantId);
   }
 
   async login(credentials: AuthCredentials): Promise<AuthResponse> {
@@ -206,9 +207,9 @@ export class LocalAuthRepository implements IAuthRepository {
       if (serverRes.ok) {
         const json = await serverRes.json();
         if (json.accessToken) {
-          localStorage.setItem('as_jwt', json.accessToken);
+          safeStorage.setItem('as_jwt', json.accessToken);
           if (json.refreshToken) {
-            localStorage.setItem('as_refresh_token', json.refreshToken);
+            safeStorage.setItem('as_refresh_token', json.refreshToken);
           }
         }
       }
@@ -296,7 +297,7 @@ export class LocalAuthRepository implements IAuthRepository {
 
     // Also register the new tenant in as_tenants storage
     try {
-      const existingTenantsRaw = localStorage.getItem('as_tenants');
+      const existingTenantsRaw = safeStorage.getItem('as_tenants');
       const existingTenants = existingTenantsRaw ? JSON.parse(existingTenantsRaw) : [];
       const newTenantRecord = {
         id: tenantId,
@@ -311,7 +312,7 @@ export class LocalAuthRepository implements IAuthRepository {
         createdAt: new Date().toISOString()
       };
       existingTenants.push(newTenantRecord);
-      localStorage.setItem('as_tenants', JSON.stringify(existingTenants));
+      safeStorage.setItem('as_tenants', JSON.stringify(existingTenants));
     } catch (e) {
       console.error('Failed to persist tenant list', e);
     }
@@ -349,11 +350,11 @@ export class LocalAuthRepository implements IAuthRepository {
     }
 
     // Save temporary reset code
-    const codesRaw = localStorage.getItem(EMAIL_VERIF_CODES_KEY);
+    const codesRaw = safeStorage.getItem(EMAIL_VERIF_CODES_KEY);
     const codes = codesRaw ? JSON.parse(codesRaw) : {};
     const resetToken = 'rst_' + Math.random().toString(36).substring(2, 8).toUpperCase();
     codes[email.toLowerCase()] = resetToken;
-    localStorage.setItem(EMAIL_VERIF_CODES_KEY, JSON.stringify(codes));
+    safeStorage.setItem(EMAIL_VERIF_CODES_KEY, JSON.stringify(codes));
 
     return {
       success: true,
@@ -362,7 +363,7 @@ export class LocalAuthRepository implements IAuthRepository {
   }
 
   async resetPassword(token: string, newPassword: string): Promise<{ success: boolean; message: string }> {
-    const codesRaw = localStorage.getItem(EMAIL_VERIF_CODES_KEY);
+    const codesRaw = safeStorage.getItem(EMAIL_VERIF_CODES_KEY);
     const codes: Record<string, string> = codesRaw ? JSON.parse(codesRaw) : {};
 
     let targetEmail: string | null = null;
@@ -410,7 +411,7 @@ export class LocalAuthRepository implements IAuthRepository {
   }
 
   async logout(sessionId?: string): Promise<{ success: boolean }> {
-    const token = localStorage.getItem('as_jwt');
+    const token = safeStorage.getItem('as_jwt');
     if (token) {
       try {
         await fetch('/api/auth/logout', {
@@ -419,9 +420,9 @@ export class LocalAuthRepository implements IAuthRepository {
         });
       } catch (e) {}
     }
-    localStorage.removeItem('as_user');
-    localStorage.removeItem('as_jwt');
-    localStorage.removeItem('as_refresh_token');
+    safeStorage.removeItem('as_user');
+    safeStorage.removeItem('as_jwt');
+    safeStorage.removeItem('as_refresh_token');
     if (sessionId) {
       await this.sessionRepo.revokeSession(sessionId);
     } else {

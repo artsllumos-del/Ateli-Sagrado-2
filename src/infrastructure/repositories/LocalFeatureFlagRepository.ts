@@ -1,5 +1,6 @@
 import { IFeatureFlagRepository } from '../../domain/repositories/IFeatureFlagRepository';
 import { FeatureFlag, UserRole, PlanId } from '../../domain/types/auth';
+import { safeStorage } from '../../utils/storage';
 
 const FLAGS_KEY = 'as_feature_flags';
 
@@ -44,16 +45,16 @@ const DEFAULT_FLAGS: FeatureFlag[] = [
 
 export class LocalFeatureFlagRepository implements IFeatureFlagRepository {
   private getFlagsList(): FeatureFlag[] {
-    const raw = localStorage.getItem(FLAGS_KEY);
+    const raw = safeStorage.getItem(FLAGS_KEY);
     if (raw) {
       try { return JSON.parse(raw); } catch { /* ignore */ }
     }
-    localStorage.setItem(FLAGS_KEY, JSON.stringify(DEFAULT_FLAGS));
+    safeStorage.setItem(FLAGS_KEY, JSON.stringify(DEFAULT_FLAGS));
     return DEFAULT_FLAGS;
   }
 
   private saveFlagsList(flags: FeatureFlag[]): void {
-    localStorage.setItem(FLAGS_KEY, JSON.stringify(flags));
+    safeStorage.setItem(FLAGS_KEY, JSON.stringify(flags));
   }
 
   async getFlags(): Promise<FeatureFlag[]> {

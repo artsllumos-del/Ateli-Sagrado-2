@@ -1,12 +1,13 @@
 import { ISessionRepository } from '../../domain/repositories/ISessionRepository';
 import { AuthSession } from '../../domain/types/auth';
+import { safeStorage } from '../../utils/storage';
 
 const SESSIONS_KEY = 'as_auth_sessions';
 const CURRENT_TOKEN_KEY = 'as_access_token';
 
 export class LocalSessionRepository implements ISessionRepository {
   private getSessions(): AuthSession[] {
-    const raw = localStorage.getItem(SESSIONS_KEY);
+    const raw = safeStorage.getItem(SESSIONS_KEY);
     if (!raw) return [];
     try {
       return JSON.parse(raw);
@@ -16,11 +17,11 @@ export class LocalSessionRepository implements ISessionRepository {
   }
 
   private saveSessions(sessions: AuthSession[]): void {
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+    safeStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
   }
 
   async getCurrentSession(): Promise<AuthSession | null> {
-    const token = localStorage.getItem(CURRENT_TOKEN_KEY);
+    const token = safeStorage.getItem(CURRENT_TOKEN_KEY);
     if (!token) return null;
 
     const sessions = this.getSessions();
@@ -36,7 +37,7 @@ export class LocalSessionRepository implements ISessionRepository {
   }
 
   async getActiveSessions(userId: string): Promise<AuthSession[]> {
-    const currentToken = localStorage.getItem(CURRENT_TOKEN_KEY);
+    const currentToken = safeStorage.getItem(CURRENT_TOKEN_KEY);
     const sessions = this.getSessions().filter(s => s.userId === userId && s.expiresAt > Date.now());
     return sessions.map(s => ({
       ...s,
@@ -46,14 +47,14 @@ export class LocalSessionRepository implements ISessionRepository {
 
   async revokeSession(sessionId: string): Promise<boolean> {
     const sessions = this.getSessions();
-    const currentToken = localStorage.getItem(CURRENT_TOKEN_KEY);
+    const currentToken = safeStorage.getItem(CURRENT_TOKEN_KEY);
     const target = sessions.find(s => s.id === sessionId);
 
     const filtered = sessions.filter(s => s.id !== sessionId);
     this.saveSessions(filtered);
 
     if (target && target.accessToken === currentToken) {
-      localStorage.removeItem(CURRENT_TOKEN_KEY);
+      safeStorage.removeItem(CURRENT_TOKEN_KEY);
     }
     return true;
   }
@@ -99,7 +100,7 @@ export class LocalSessionRepository implements ISessionRepository {
 
     sessions.push(newSession);
     this.saveSessions(sessions);
-    localStorage.setItem(CURRENT_TOKEN_KEY, token);
+    safeStorage.setItem(CURRENT_TOKEN_KEY, token);
 
     return newSession;
   }

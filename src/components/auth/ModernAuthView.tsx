@@ -148,22 +148,30 @@ export const ModernAuthView: React.FC<ModernAuthViewProps> = ({
 
       <div className="w-full max-w-xl bg-white border border-stone-200/80 shadow-2xl shadow-stone-900/10 rounded-3xl p-6 sm:p-10 relative z-10 transition-all border-t-4 border-t-amber-600">
         
-        {/* Back to Landing Page CTA */}
-        {onBackToLanding && (
-          <div className="mb-4 text-left">
+        {/* Back to Landing Page CTA or View Landing */}
+        <div className="mb-4 flex items-center justify-between">
+          {onBackToLanding ? (
             <button
               type="button"
               onClick={onBackToLanding}
               className="text-xs font-semibold text-stone-500 hover:text-amber-600 transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <span>← Voltar à Apresentação / Início</span>
+              <span>← Ver Apresentação / Demonstração</span>
             </button>
-          </div>
-        )}
+          ) : (
+            <a
+              href="?page=landing"
+              className="text-xs font-semibold text-stone-500 hover:text-amber-600 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>← Ver Apresentação do Produto</span>
+            </a>
+          )}
+          <span className="text-[11px] font-mono text-stone-400">v1.2.0</span>
+        </div>
 
         {/* Header Branding */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200/60 text-amber-600 mb-4 shadow-sm relative overflow-hidden">
+        <div className="text-center mb-6">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200/60 text-amber-600 mb-3 shadow-sm relative overflow-hidden">
             <Compass size={32} className="animate-spin-slow text-amber-600" />
           </div>
           <h1 className="text-3xl font-serif font-bold tracking-tight text-stone-900">
@@ -172,11 +180,11 @@ export const ModernAuthView: React.FC<ModernAuthViewProps> = ({
           <p className="text-xs uppercase tracking-widest text-amber-600 font-bold mt-1 font-mono">
             Gestão Inteligente de Ateliês & Produção
           </p>
-          <div className="w-12 h-[2px] bg-gold-500 mx-auto mt-3 rounded-full" />
+          <div className="w-12 h-[2px] bg-gold-500 mx-auto mt-2.5 rounded-full" />
         </div>
 
         {/* Auth Mode Tabs */}
-        <div className="flex bg-stone-100 p-1 rounded-xl mb-6">
+        <div className="flex bg-stone-100 p-1 rounded-xl mb-5">
           <button
             type="button"
             onClick={() => setMode('login')}
@@ -186,7 +194,7 @@ export const ModernAuthView: React.FC<ModernAuthViewProps> = ({
                 : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            Entrar
+            Entrar no Sistema
           </button>
           <button
             type="button"
@@ -197,9 +205,41 @@ export const ModernAuthView: React.FC<ModernAuthViewProps> = ({
                 : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            Criar Conta (10d Grátis)
+            Criar Novo Ateliê
           </button>
         </div>
+
+        {/* Fast 1-Click Demo Login */}
+        {mode === 'login' && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
+            <div className="text-left w-full sm:w-auto">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-950">
+                <Sparkles size={14} className="text-amber-600" />
+                Acesso Rápido ao Sistema
+              </span>
+              <p className="text-[11px] text-stone-600 mt-0.5">
+                Entrar com 1 clique como Administrador Titular
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={async () => {
+                setEmailOrUsername('admin@atelie.com');
+                setPassword('301310Lr');
+                const res = await login({ emailOrUsername: 'admin@atelie.com', password: '301310Lr', rememberMe: true });
+                if (res.success) {
+                  toast.success('Acesso Concedido', 'Bem-vindo ao Ateliê Sagrado ERP!');
+                  if (onSuccess) onSuccess();
+                }
+              }}
+              className="w-full sm:w-auto whitespace-nowrap px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
+            >
+              <span>Acessar com 1 Clique</span>
+              <ArrowRight size={13} />
+            </button>
+          </div>
+        )}
 
         {/* LOGIN FORM */}
         {mode === 'login' && (

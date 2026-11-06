@@ -3,10 +3,6 @@ node_modules/
 .pnp
 .pnp.js
 
-# Build Outputs
-dist/
-build/
-
 # Testing and Coverage
 coverage/
 

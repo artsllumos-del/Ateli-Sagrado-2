@@ -1,12 +1,13 @@
 import { IBillingRepository } from '../../domain/repositories/IBillingRepository';
 import { BillingInvoice, PaymentMethod } from '../../domain/types/auth';
+import { safeStorage } from '../../utils/storage';
 
 const INVOICES_KEY = 'as_billing_invoices';
 const PAYMENT_METHODS_KEY = 'as_payment_methods';
 
 export class LocalBillingRepository implements IBillingRepository {
   async getInvoices(userId: string): Promise<BillingInvoice[]> {
-    const raw = localStorage.getItem(INVOICES_KEY + '_' + userId);
+    const raw = safeStorage.getItem(INVOICES_KEY + '_' + userId);
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -33,19 +34,19 @@ export class LocalBillingRepository implements IBillingRepository {
       }
     ];
 
-    localStorage.setItem(INVOICES_KEY + '_' + userId, JSON.stringify(defaultInvoices));
+    safeStorage.setItem(INVOICES_KEY + '_' + userId, JSON.stringify(defaultInvoices));
     return defaultInvoices;
   }
 
   async addInvoice(userId: string, invoice: BillingInvoice): Promise<BillingInvoice> {
     const invoices = await this.getInvoices(userId);
     const updated = [invoice, ...invoices];
-    localStorage.setItem(INVOICES_KEY + '_' + userId, JSON.stringify(updated));
+    safeStorage.setItem(INVOICES_KEY + '_' + userId, JSON.stringify(updated));
     return invoice;
   }
 
   async getPaymentMethods(userId: string): Promise<PaymentMethod[]> {
-    const raw = localStorage.getItem(PAYMENT_METHODS_KEY + '_' + userId);
+    const raw = safeStorage.getItem(PAYMENT_METHODS_KEY + '_' + userId);
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -68,21 +69,21 @@ export class LocalBillingRepository implements IBillingRepository {
       methods.forEach(m => m.isDefault = false);
     }
     methods.push(newMethod);
-    localStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(methods));
+    safeStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(methods));
     return newMethod;
   }
 
   async removePaymentMethod(userId: string, methodId: string): Promise<boolean> {
     const methods = await this.getPaymentMethods(userId);
     const filtered = methods.filter(m => m.id !== methodId);
-    localStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(filtered));
+    safeStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(filtered));
     return true;
   }
 
   async setDefaultPaymentMethod(userId: string, methodId: string): Promise<boolean> {
     const methods = await this.getPaymentMethods(userId);
     methods.forEach(m => m.isDefault = (m.id === methodId));
-    localStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(methods));
+    safeStorage.setItem(PAYMENT_METHODS_KEY + '_' + userId, JSON.stringify(methods));
     return true;
   }
 

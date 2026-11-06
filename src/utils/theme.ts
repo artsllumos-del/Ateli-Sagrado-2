@@ -119,7 +119,10 @@ export function applyThemeColors(primaryColorHex: string) {
   if (!styleEl) {
     styleEl = document.createElement('style');
     styleEl.id = 'dynamic-theme-style';
-    document.head.appendChild(styleEl);
+    const targetContainer = document.head || document.getElementsByTagName('head')[0] || document.documentElement;
+    if (targetContainer) {
+      targetContainer.appendChild(styleEl);
+    }
   }
 
   styleEl.textContent = `

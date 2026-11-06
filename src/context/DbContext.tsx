@@ -5,6 +5,7 @@ import {
   Atelier,
   Client, 
   InventoryItem, 
+  InventoryMovement,
   Product, 
   Quote, 
   Order, 
@@ -29,6 +30,7 @@ import {
 } from '../types/erp';
 import { roundCurrency, roundQty, safeNumber, calculateWeightedAverageCost, calculateOrderTotals } from '../utils/finance';
 import { toast } from '../components/Toast';
+import { safeStorage } from '../utils/storage';
 
  interface DbContextType {
  // Multi-Tenant Core
@@ -81,7 +83,7 @@ import { toast } from '../components/Toast';
  addInventoryItem: (item: Omit<InventoryItem, 'id' | 'createdAt'>) => void;
  updateInventoryItem: (id: string, item: Partial<InventoryItem>) => void;
  deleteInventoryItem: (id: string) => void;
- adjustStock: (id: string, amount: number, notes: string, category: string, contactName: string) => void;
+ adjustStock: (id: string, amount: number, notes: string, category: string, contactName: string, newUnitValue?: number, customExpenseValue?: number) => void;
 
  addProduct: (product: Omit<Product, 'id' | 'createdAt'>) => void;
  updateProduct: (id: string, product: Partial<Product>) => void;
@@ -1247,7 +1249,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  // Initialize and load from LocalStorage
  useEffect(() => {
- const localUser = localStorage.getItem('as_user');
+ const localUser = safeStorage.getItem('as_user');
  if (localUser) {
  try {
  setUser(JSON.parse(localUser));
@@ -1259,7 +1261,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  }
 
  const loadData = <T,>(key: string, initial: T[]): T[] => {
-  const stored = localStorage.getItem(`as_${key}`);
+  const stored = safeStorage.getItem(`as_${key}`);
   if (stored) {
    try {
     const parsed = JSON.parse(stored);
@@ -1269,13 +1271,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     return initial;
    }
   }
-  localStorage.setItem(`as_${key}`, JSON.stringify(initial));
+  safeStorage.setItem(`as_${key}`, JSON.stringify(initial));
   return initial;
  };
 
  const loadedTenants = loadData('tenants', initialTenants);
  setTenants(loadedTenants);
- const storedActiveTenantId = localStorage.getItem('as_active_tenant_id');
+ const storedActiveTenantId = safeStorage.getItem('as_active_tenant_id');
  if (storedActiveTenantId && loadedTenants.some(t => t.id === storedActiveTenantId)) {
    setCurrentTenantId(storedActiveTenantId);
  } else if (loadedTenants.length > 0) {
@@ -1283,9 +1285,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  }
  // Purge legacy mock data if detected in localStorage
  ['clients', 'inventory', 'products', 'quotes', 'orders', 'production_tasks', 'transactions', 'payables', 'receivables', 'payment_charges'].forEach(k => {
-  const raw = localStorage.getItem(`as_${k}`);
+  const raw = safeStorage.getItem(`as_${k}`);
   if (raw && (raw.includes('"id":"c1"') || raw.includes('"id":"m1"') || raw.includes('"id":"p1"') || raw.includes('"id":"o1"') || raw.includes('"id":"pay1"'))) {
-   localStorage.setItem(`as_${k}`, JSON.stringify([]));
+   safeStorage.setItem(`as_${k}`, JSON.stringify([]));
   }
  });
 
@@ -1299,7 +1301,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  setPayables(loadData('payables', []));
  setReceivables(loadData('receivables', []));
  setPaymentCharges(loadData('payment_charges', []));
- const storedPayConfig = localStorage.getItem('as_payment_config');
+ const storedPayConfig = safeStorage.getItem('as_payment_config');
  if (storedPayConfig) {
    try { setPaymentConfig(JSON.parse(storedPayConfig)); } catch (e) {}
  }
@@ -1314,19 +1316,19 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  setAteliers(loadData('ateliers', initialAteliers));
  setNotifications(loadData('notifications', []));
 
- const storedSettings = localStorage.getItem('as_settings');
+ const storedSettings = safeStorage.getItem('as_settings');
  let loadedSettings = defaultSettings;
  if (storedSettings) {
  try {
  loadedSettings = JSON.parse(storedSettings);
  // Force 'light' theme as requested by user to appreciate clear colors
  loadedSettings.theme = 'light';
- localStorage.setItem('as_settings', JSON.stringify(loadedSettings));
+ safeStorage.setItem('as_settings', JSON.stringify(loadedSettings));
  } catch (e) {
  loadedSettings = defaultSettings;
  }
  } else {
- localStorage.setItem('as_settings', JSON.stringify(defaultSettings));
+ safeStorage.setItem('as_settings', JSON.stringify(defaultSettings));
  }
  loadedSettings.theme = 'light';
  setSettings(loadedSettings);
@@ -1371,12 +1373,12 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  // Save states to local storage
  const saveToLocal = (key: string, data: unknown) => {
- localStorage.setItem(`as_${key}`, JSON.stringify(data));
+ safeStorage.setItem(`as_${key}`, JSON.stringify(data));
  };
 
  // Auth actions
  const login = (usernameOrEmail: string, password: string): boolean => {
-  const storedUsers = localStorage.getItem('as_users');
+  const storedUsers = safeStorage.getItem('as_users');
   const parsedUsers: AppUser[] = storedUsers ? JSON.parse(storedUsers) : [];
   
   const userMap = new Map<string, AppUser>();
@@ -1397,10 +1399,10 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   if (foundUser) {
    setUser(foundUser);
-   localStorage.setItem('as_user', JSON.stringify(foundUser));
+   safeStorage.setItem('as_user', JSON.stringify(foundUser));
    if (foundUser.tenantId) {
      setCurrentTenantId(foundUser.tenantId);
-     localStorage.setItem('as_active_tenant_id', foundUser.tenantId);
+     safeStorage.setItem('as_active_tenant_id', foundUser.tenantId);
      const targetTenant = tenants.find(t => t.id === foundUser.tenantId);
      if (targetTenant?.primaryColor) {
        applyThemeColors(targetTenant.primaryColor);
@@ -1423,6 +1425,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   if (!found) {
    found = {
     id: 'user_g_' + Date.now(),
+    tenantId: currentTenant?.id || 'tenant-default',
     username: email.split('@')[0],
     name: googleData.name || 'Arthur Santos',
     email: email,
@@ -1445,16 +1448,16 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }
 
   setUser(found);
-  localStorage.setItem('as_user', JSON.stringify(found));
+  safeStorage.setItem('as_user', JSON.stringify(found));
   if (googleData.token) {
-   localStorage.setItem('as_jwt', googleData.token);
+   safeStorage.setItem('as_jwt', googleData.token);
   }
   return found;
  };
 
  const logout = () => {
   setUser(null);
-  localStorage.removeItem('as_user');
+  safeStorage.removeItem('as_user');
  };
 
  const recoverPassword = (email: string): boolean => {
@@ -1463,7 +1466,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  // Helper to build authenticated headers for backend API communication
  const getAuthHeaders = (extraTenantId?: string): Record<string, string> => {
-   const token = localStorage.getItem('as_jwt') || localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_jwt') || safeStorage.getItem('as_access_token');
    const orgId = extraTenantId || currentTenantId || 'tenant_atelie_sagrado';
    const headers: Record<string, string> = {
      'Content-Type': 'application/json',
@@ -1472,7 +1475,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    if (token) {
      headers['Authorization'] = `Bearer ${token}`;
    }
-   const storedUser = localStorage.getItem('as_user');
+   const storedUser = safeStorage.getItem('as_user');
    let email = user?.email;
    let uid = user?.id;
    if (!email && storedUser) {
@@ -1624,7 +1627,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   if (user && (user.id === id || (user.email && user.email.toLowerCase() === updatedFields.email?.toLowerCase()))) {
    const updatedCurrentUser = { ...user, ...updatedFields } as AppUser;
    setUser(updatedCurrentUser);
-   localStorage.setItem('as_user', JSON.stringify(updatedCurrentUser));
+   safeStorage.setItem('as_user', JSON.stringify(updatedCurrentUser));
   }
 
   fetch(`/api/users/${id}`, {
@@ -1898,16 +1901,17 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     ? calculateWeightedAverageCost(target.quantity, target.unitValue, safeAmount, newUnitValue)
     : (newUnitValue !== undefined && newUnitValue > 0 ? roundCurrency(newUnitValue) : target.unitValue);
 
-  const movRecord = {
+  const movRecord: InventoryMovement = {
     id: 'mov_' + Date.now(),
     date: new Date().toISOString(),
     type: (safeAmount > 0 ? 'entrada' : 'saida') as any,
-    quantity: Math.abs(safeAmount),
-    unitCost: finalUnitVal,
-    totalCost: Math.abs(safeAmount) * finalUnitVal,
+    amount: Math.abs(safeAmount),
+    balanceBefore: target.quantity,
     balanceAfter: newQty,
-    referenceType: 'ajuste' as any,
-    notes: notes || (safeAmount > 0 ? 'Ajuste manual de entrada' : 'Ajuste manual de saída')
+    unitValue: finalUnitVal,
+    cost: Math.abs(safeAmount) * finalUnitVal,
+    reason: notes || (safeAmount > 0 ? 'Ajuste manual de entrada' : 'Ajuste manual de saída'),
+    sourceType: 'inventario'
   };
 
   const updatedFields: Partial<InventoryItem> = { 
@@ -1953,7 +1957,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  // Helper to check if subscription is expired (Modo Limitado)
  const checkLimitedMode = (): boolean => {
-  const rawSubs = localStorage.getItem('as_user_subscriptions');
+  const rawSubs = safeStorage.getItem('as_user_subscriptions');
   if (!rawSubs) return false;
   try {
    const subs = JSON.parse(rawSubs);
@@ -3006,7 +3010,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  // CONTAS A PAGAR, CONTAS A RECEBER E GATEWAY HANDLERS
  // ----------------------------------------------------
  const addPayable = async (payableData: Omit<AccountPayable, 'id' | 'createdAt'>) => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    let serverItems: AccountPayable[] | null = null;
    if (token) {
      try {
@@ -3059,7 +3063,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const updatePayable = async (id: string, updatedFields: Partial<AccountPayable>) => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        await fetch(`/api/financial/payables/${id}`, {
@@ -3087,7 +3091,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const settlePayable = async (id: string, paidAmount: number, paymentDate: string, paymentMethod: string, notes?: string): Promise<{ success: boolean; error?: string }> => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        const res = await fetch(`/api/financial/payables/${id}/settle`, {
@@ -3143,7 +3147,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const addReceivable = async (recData: Omit<AccountReceivable, 'id' | 'createdAt'>) => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    let serverItems: AccountReceivable[] | null = null;
    if (token) {
      try {
@@ -3198,7 +3202,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const updateReceivable = async (id: string, updatedFields: Partial<AccountReceivable>) => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        await fetch(`/api/financial/receivables/${id}`, {
@@ -3226,7 +3230,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const settleReceivable = async (id: string, receivedAmount: number, receiptDate: string, paymentMethod: string, notes?: string): Promise<{ success: boolean; error?: string }> => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        const res = await fetch(`/api/financial/receivables/${id}/settle`, {
@@ -3282,7 +3286,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const createPaymentCheckout = async (params: { receivableId?: string; orderId?: string; customerName: string; customerDocument?: string; amount: number; method: 'pix' | 'credit_card' | 'bank_slip'; installments?: number }): Promise<OnlinePaymentCharge> => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        const res = await fetch('/api/financial/gateway/checkout', {
@@ -3341,7 +3345,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        })
      });
      if (res.ok) {
-       const token = localStorage.getItem('as_access_token');
+       const token = safeStorage.getItem('as_access_token');
        if (token) {
          const recRes = await fetch('/api/financial/receivables', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
          if (recRes.ok) setReceivables(await recRes.json());
@@ -3359,7 +3363,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const refundCharge = async (chargeId: string, reason?: string): Promise<boolean> => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        const res = await fetch('/api/financial/gateway/refund', {
@@ -3382,7 +3386,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const updatePaymentConfig = async (configData: Partial<OnlinePaymentConfig>) => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    if (token) {
      try {
        const res = await fetch('/api/financial/gateway/config', {
@@ -3393,7 +3397,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        if (res.ok) {
          const updated = await res.json();
          setPaymentConfig(updated);
-         localStorage.setItem('as_payment_config', JSON.stringify(updated));
+         safeStorage.setItem('as_payment_config', JSON.stringify(updated));
          addNotification("⚙️ Configurações Salvas", "Gateway de pagamentos atualizado.", "success");
          return;
        }
@@ -3403,11 +3407,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    }
    const updated = { ...paymentConfig, ...configData };
    setPaymentConfig(updated);
-   localStorage.setItem('as_payment_config', JSON.stringify(updated));
+   safeStorage.setItem('as_payment_config', JSON.stringify(updated));
  };
 
  const exportFinancialReport = async (type: 'transactions' | 'payables' | 'receivables' | 'cashflow'): Promise<{ success: boolean; filename?: string; error?: string }> => {
-   const token = localStorage.getItem('as_access_token');
+   const token = safeStorage.getItem('as_access_token');
    try {
      const res = await fetch(`/api/financial/export?type=${type}`, {
        headers: {
@@ -3447,7 +3451,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const updateSettings = (updatedFields: Partial<SystemSettings>) => {
  const updated = { ...settings, ...updatedFields, theme: 'light' as const };
  setSettings(updated);
- localStorage.setItem('as_settings', JSON.stringify(updated));
+ safeStorage.setItem('as_settings', JSON.stringify(updated));
 
  const root = window.document.documentElement;
  root.classList.remove('dark');
@@ -3478,13 +3482,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        }
        return t;
      });
-     localStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
+     safeStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
      return updatedTenants;
    });
  }
 
  // Persistir no servidor
- const token = localStorage.getItem('as_access_token') || localStorage.getItem('as_jwt');
+ const token = safeStorage.getItem('as_access_token') || safeStorage.getItem('as_jwt');
  if (token) {
    fetch('/api/settings', {
      method: 'PUT',
@@ -3617,7 +3621,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  const scanReceipt = async (imageBase64: string): Promise<{ success: boolean; data?: ReceiptOcrData; error?: string }> => {
   try {
-   const token = localStorage.getItem('as_jwt');
+   const token = safeStorage.getItem('as_jwt');
    const res = await fetch('/api/ocr/receipt', {
     method: 'POST',
     headers: {
@@ -3644,7 +3648,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  const importFinancialFile = async (fileType: 'csv' | 'ofx' | 'xlsx', fileContent: string): Promise<{ success: boolean; count?: number; error?: string }> => {
   try {
-   const token = localStorage.getItem('as_jwt');
+   const token = safeStorage.getItem('as_jwt');
    const res = await fetch('/api/financial/import', {
     method: 'POST',
     headers: {
@@ -3688,7 +3692,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     const target = tenants.find(t => t.id === tenantId);
     if (target) {
       setCurrentTenantId(tenantId);
-      localStorage.setItem('as_active_tenant_id', tenantId);
+      safeStorage.setItem('as_active_tenant_id', tenantId);
 
       // Carregar configurações do ateliê selecionado
       const tenantSettings = target.settings || {};
@@ -3710,7 +3714,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       };
 
       setSettings(newSettings);
-      localStorage.setItem('as_settings', JSON.stringify(newSettings));
+      safeStorage.setItem('as_settings', JSON.stringify(newSettings));
       if (newSettings.primaryColor) {
         applyThemeColors(newSettings.primaryColor);
       }
@@ -3726,7 +3730,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     };
     const updatedTenants = [...tenants, newTenant];
     setTenants(updatedTenants);
-    localStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
+    safeStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
     try {
       await fetch('/api/tenants', {
         method: 'POST',
@@ -3740,7 +3744,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updateTenant = async (id: string, partial: Partial<Tenant>): Promise<Tenant> => {
     const updatedTenants = tenants.map(t => t.id === id ? { ...t, ...partial } : t);
     setTenants(updatedTenants);
-    localStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
+    safeStorage.setItem('as_tenants', JSON.stringify(updatedTenants));
     const updated = updatedTenants.find(t => t.id === id) || tenants[0];
     try {
       await fetch(`/api/tenants/${id}`, {
@@ -3756,10 +3760,10 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     if (tenants.length <= 1) return false;
     const filtered = tenants.filter(t => t.id !== id);
     setTenants(filtered);
-    localStorage.setItem('as_tenants', JSON.stringify(filtered));
+    safeStorage.setItem('as_tenants', JSON.stringify(filtered));
     if (currentTenantId === id) {
       setCurrentTenantId(filtered[0].id);
-      localStorage.setItem('as_active_tenant_id', filtered[0].id);
+      safeStorage.setItem('as_active_tenant_id', filtered[0].id);
     }
     try {
       await fetch(`/api/tenants/${id}`, { 
@@ -3962,7 +3966,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
   const syncAllData = () => {
     const loadLatest = <T,>(key: string): T[] => {
-      const stored = localStorage.getItem(`as_${key}`);
+      const stored = safeStorage.getItem(`as_${key}`);
       if (stored) {
         try {
           const parsed = JSON.parse(stored);
@@ -3984,7 +3988,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setUsers(loadLatest('users'));
     setNotifications(loadLatest('notifications'));
 
-    const storedSettings = localStorage.getItem('as_settings');
+    const storedSettings = safeStorage.getItem('as_settings');
     if (storedSettings) {
       try {
         const loadedSettings = JSON.parse(storedSettings);
@@ -3997,7 +4001,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const resetSystem = () => {
   Object.keys(localStorage).forEach(key => {
    if (key.startsWith('as_')) {
-    localStorage.removeItem(key);
+    safeStorage.removeItem(key);
    }
   });
   window.location.reload();

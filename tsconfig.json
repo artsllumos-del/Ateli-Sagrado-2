@@ -14,15 +14,26 @@
     "isolatedModules": true,
     "moduleDetection": "force",
     "allowJs": true,
-    "jsx": "react-jsx",
+    "allowImportingTsExtensions": true,
+    "jsx": "preserve",
     "paths": {
       "@/*": [
+        "./src/*",
         "./*"
       ]
     },
-    "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "strict": false,
+    "incremental": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true
   },
-  "include": ["src/**/*", "server.ts"],
-  "exclude": ["node_modules", "dist", "ui-ux-pro-max-skill-main"]
+  "include": [
+    "src/**/*",
+    "server.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
 }

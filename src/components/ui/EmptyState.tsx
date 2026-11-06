@@ -8,6 +8,7 @@ export interface EmptyStateProps {
   description?: string;
   actionLabel?: string;
   onAction?: () => void;
+  action?: React.ReactNode;
   secondaryActionLabel?: string;
   onSecondaryAction?: () => void;
   className?: string;
@@ -19,6 +20,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   description,
   actionLabel,
   onAction,
+  action,
   secondaryActionLabel,
   onSecondaryAction,
   className = '',
@@ -39,7 +41,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         </p>
       )}
 
-      {(actionLabel || secondaryActionLabel) && (
+      {action ? (
+        <div className="flex flex-wrap items-center justify-center gap-2.5">
+          {action}
+        </div>
+      ) : (actionLabel || secondaryActionLabel) ? (
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           {actionLabel && onAction && (
             <Button variant="primary" size="sm" onClick={onAction}>
@@ -52,7 +58,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             </Button>
           )}
         </div>
-      )}
+      ) : null}
     </div>
   );
 };

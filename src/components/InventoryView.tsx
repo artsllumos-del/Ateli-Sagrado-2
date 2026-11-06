@@ -326,39 +326,32 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
   };
 
   const handleSaveBatchAdjust = (
-    data: {
-      type: "manual" | "smart";
-      unitValue?: number;
-      qtyPerItem?: number;
-      packagePrice?: number;
-      hasFreight?: boolean;
-      freightValue?: number;
-      notes?: string;
-      supplier?: string;
-    }
+    type: 'add' | 'subtract',
+    amount: number,
+    notes: string,
+    supplier: string,
+    updatePrice: boolean,
+    priceMethod: 'weighted' | 'replace',
+    manualUnitPrice?: number,
+    packagePrice?: number,
+    freightValue?: number
   ) => {
-    const { type, unitValue, qtyPerItem, packagePrice, hasFreight, freightValue, notes, supplier } = data;
     let countSuccess = 0;
+    const finalDelta = type === 'subtract' ? -Math.abs(amount) : Math.abs(amount);
 
     selectedItemIds.forEach((id) => {
       const target = inventory.find((i) => i.id === id);
       if (!target) return;
 
-      let finalAmt = qtyPerItem || 0;
-      let appliedUnitValue = unitValue;
+      let appliedUnitValue = updatePrice ? manualUnitPrice : undefined;
       let finalExpense = undefined;
-
-      if (type === "smart") {
-        if (unitValue && unitValue > 0) {
-          appliedUnitValue = unitValue;
-        }
-
+      if (packagePrice || freightValue) {
         finalExpense = (packagePrice || 0) + (freightValue || 0);
       }
 
       adjustStock(
         id,
-        finalAmt,
+        finalDelta,
         notes || "Ajuste em lote",
         target.category,
         supplier || target.supplier || "Fornecedor Diverso",

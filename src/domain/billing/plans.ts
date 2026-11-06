@@ -1,4 +1,4 @@
-import { BillingPlan } from './types';
+import type { BillingPlan } from './types.ts';
 
 export const BILLING_PLANS: BillingPlan[] = [
   {

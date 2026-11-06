@@ -321,6 +321,7 @@ export interface AccountPayable {
   paymentMethod?: string;
   notes?: string;
   reconciled?: boolean;
+  isDeleted?: boolean;
   createdAt: string;
 }
 
@@ -348,6 +349,7 @@ export interface AccountReceivable {
   barcode?: string;
   notes?: string;
   reconciled?: boolean;
+  isDeleted?: boolean;
   createdAt: string;
 }
 
@@ -414,6 +416,8 @@ export interface SystemSettings {
  companyName: string;
  logo: string;
  slogan: string;
+ phrases?: string;
+ language?: string;
  razaoSocial: string;
  nomeFantasia: string;
  cnpj: string;

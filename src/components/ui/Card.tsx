@@ -96,13 +96,14 @@ export interface StatCardProps {
   title: string;
   value: React.ReactNode;
   subtitle?: React.ReactNode;
+  description?: React.ReactNode;
   icon?: React.ReactNode;
   trend?: {
     value: string | number;
     positive?: boolean;
     label?: string;
   };
-  variant?: 'default' | 'gold' | 'emerald' | 'rose' | 'sky';
+  variant?: 'default' | 'gold' | 'emerald' | 'rose' | 'sky' | 'warning';
   onClick?: () => void;
   className?: string;
 }
@@ -110,6 +111,7 @@ export interface StatCardProps {
 const statVariantStyles = {
   default: 'border-slate-200/80 bg-white text-slate-900',
   gold: 'border-amber-200/90 bg-amber-50/30 text-amber-950',
+  warning: 'border-amber-200/90 bg-amber-50/30 text-amber-950',
   emerald: 'border-emerald-200/90 bg-emerald-50/30 text-emerald-950',
   rose: 'border-rose-200/90 bg-rose-50/30 text-rose-950',
   sky: 'border-sky-200/90 bg-sky-50/30 text-sky-950',
@@ -119,19 +121,21 @@ export const StatCard: React.FC<StatCardProps> = ({
   title,
   value,
   subtitle,
+  description,
   icon,
   trend,
   variant = 'default',
   onClick,
   className = '',
 }) => {
+  const effectiveSubtitle = subtitle || description;
   return (
     <div
       onClick={onClick}
       className={`
         rounded-2xl border p-4 sm:p-5 shadow-2xs transition-control relative overflow-hidden
         ${onClick ? 'cursor-pointer hover:shadow-xs hover:border-slate-300 active:scale-[0.99]' : ''}
-        ${statVariantStyles[variant]}
+        ${statVariantStyles[variant] || statVariantStyles.default}
         ${className}
       `}
     >
@@ -143,9 +147,9 @@ export const StatCard: React.FC<StatCardProps> = ({
           <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
             {value}
           </div>
-          {subtitle && (
+          {effectiveSubtitle && (
             <p className="text-xs text-slate-500 mt-1 truncate">
-              {subtitle}
+              {effectiveSubtitle}
             </p>
           )}
         </div>

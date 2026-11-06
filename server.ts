@@ -4,8 +4,8 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
-import { BILLING_PLANS, getPlanById } from './src/domain/billing/plans';
-import { BillingService } from './src/domain/billing/BillingService';
+import { BILLING_PLANS, getPlanById } from './src/domain/billing/plans.ts';
+import { BillingService } from './src/domain/billing/BillingService.ts';
 
 dotenv.config();
 
@@ -3040,9 +3040,28 @@ async function startServer() {
       appType: "spa"
     });
     app.use(vite.middlewares);
+
+    // SPA fallback in development mode: transform and serve index.html for all page routes
+    app.use('*', async (req, res, next) => {
+      const rawUrl = req.originalUrl || '/';
+      if (rawUrl.startsWith('/api/')) {
+        return res.status(404).json({ error: 'Endpoint não encontrado', path: rawUrl });
+      }
+      try {
+        const normalizedUrl = (rawUrl.split('?')[0] || '/').replace(/\\/g, '/');
+        const indexPath = path.resolve(process.cwd(), 'index.html');
+        let template = fs.readFileSync(indexPath, 'utf-8');
+        template = await vite.transformIndexHtml(normalizedUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e) {
+        vite.ssrFixStacktrace(e as Error);
+        next(e);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath, { maxAge: '1d', index: false }));
+    // In production, serve dist folder with index.html enabled
+    app.use(express.static(distPath, { maxAge: '1d', index: 'index.html' }));
     app.get('*', (req, res) => {
       if (req.path.startsWith('/api/')) {
         return res.status(404).json({ error: 'Endpoint não encontrado', path: req.path });
@@ -3051,7 +3070,12 @@ async function startServer() {
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
       } else {
-        res.status(404).send('Build frontend não encontrado. Execute npm run build.');
+        const rootIndex = path.join(process.cwd(), 'index.html');
+        if (fs.existsSync(rootIndex)) {
+          res.sendFile(rootIndex);
+        } else {
+          res.status(404).send('Página index.html não encontrada.');
+        }
       }
     });
   }

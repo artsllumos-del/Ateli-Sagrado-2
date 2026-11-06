@@ -1,5 +1,6 @@
 import { IUserRepository } from '../../domain/repositories/IUserRepository';
 import { UserAccount, UserRole, ResourcePermission } from '../../domain/types/auth';
+import { safeStorage } from '../../utils/storage';
 
 const STORAGE_KEY = 'as_user_accounts';
 
@@ -200,9 +201,9 @@ const INITIAL_USERS: UserAccount[] = [
 
 export class LocalUserRepository implements IUserRepository {
   private getUsers(): UserAccount[] {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_USERS));
+      safeStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_USERS));
       return INITIAL_USERS;
     }
     try {
@@ -213,7 +214,7 @@ export class LocalUserRepository implements IUserRepository {
   }
 
   private saveUsers(users: UserAccount[]): void {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(users));
+    safeStorage.setItem(STORAGE_KEY, JSON.stringify(users));
   }
 
   async getById(id: string): Promise<UserAccount | null> {

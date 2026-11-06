@@ -5,8 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
-    "start": "node server.js",
+    "build": "vite build && node -e \"const fs=require('fs'); fs.cpSync('dist', 'build', { recursive: true, force: true });\"",
+    "start": "node server.ts",
+    "preview": "vite preview --port 3000 --host 0.0.0.0",
     "clean": "node -e \"const fs=require('fs'); fs.rmSync('dist', { recursive: true, force: true });\"",
     "test": "tsx test/calculations.test.ts",
     "lint": "tsc --noEmit"
@@ -25,10 +26,13 @@
     "recharts": "^3.9.0"
   },
   "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@types/react": "19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "postcss": "^8.5.32",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",

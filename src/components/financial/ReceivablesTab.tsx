@@ -127,6 +127,9 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
         clientId: clientId || undefined,
         category,
         amount: numAmount,
+        receivedAmount: 0,
+        installmentNumber: 1,
+        status: 'pending',
         issueDate: issueDate || nowStr,
         dueDate,
         totalInstallments: Math.max(1, totalInstallments),
@@ -161,12 +164,13 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
 
     setIsSettling(true);
     try {
-      await settleReceivable(settleItem.id, {
-        amount: numAmount,
-        paymentDate: settleDate,
-        paymentMethod: settleMethod,
-        notes: settleNotes.trim(),
-      });
+      await settleReceivable(
+        settleItem.id,
+        numAmount,
+        settleDate,
+        settleMethod,
+        settleNotes.trim()
+      );
       toast.success('Recebimento confirmado! Entrada registrada no caixa.');
       setSettleItem(null);
       setScreen('list');

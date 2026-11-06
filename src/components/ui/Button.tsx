@@ -19,6 +19,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
   isLoading?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  icon?: React.ReactNode;
   fullWidth?: boolean;
 }
 
@@ -47,12 +48,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({
   isLoading = false,
   leftIcon,
   rightIcon,
+  icon,
   fullWidth = false,
   disabled = false,
   className = '',
   type = 'button',
   ...props
 }, ref) => {
+  const effectiveLeftIcon = leftIcon || icon;
   const isDisabled = disabled || isLoading;
 
   const variantClass = (variant && variantStyles[variant]) || variantStyles.primary;
@@ -75,8 +78,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({
     >
       {isLoading ? (
         <Loader2 size={size === 'xs' || size === 'sm' ? 14 : 16} className="animate-spin shrink-0" />
-      ) : leftIcon ? (
-        <span className="shrink-0 inline-flex items-center">{leftIcon}</span>
+      ) : effectiveLeftIcon ? (
+        <span className="shrink-0 inline-flex items-center">{effectiveLeftIcon}</span>
       ) : null}
       
       <span className="truncate leading-none">{children}</span>

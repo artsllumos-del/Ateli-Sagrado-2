@@ -58,7 +58,7 @@ interface HeaderProps {
  // Determine low/critical stock warnings
  const lowStockItems = inventory.filter(i => !i.isDeleted && i.quantity <= i.minQuantity && i.quantity > 0);
  const criticalStockItems = inventory.filter(i => !i.isDeleted && i.quantity === 0);
- const delayedOrders = orders.filter(o => !o.isDeleted && o.status !== 'delivered' && o.status !== 'completed' && new Date(o.dueDate) < new Date());
+ const delayedOrders = orders.filter(o => !o.isDeleted && o.status !== 'completed' && o.status !== 'cancelled' && new Date(o.dueDate) < new Date());
 
  const viewLabels: Record<string, string> = {
   dashboard: 'Painel Executivo',

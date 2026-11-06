@@ -4,6 +4,7 @@ import { Settings2, RotateCcw, Clock, Eye, EyeOff, ChevronUp, ChevronDown, Check
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from './Toast';
 import { Tabs, Button, Skeleton } from './ui';
+import { safeStorage } from '../utils/storage';
 
 // Sub-widgets imports
 import { DashboardHeader, BannerConfig, DEFAULT_BANNER } from './dashboard/DashboardHeader';
@@ -64,7 +65,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
   // Load persistent configurations on mount
   useEffect(() => {
     // 1. Load Widgets
-    const savedWidgets = localStorage.getItem('as_dashboard_widgets_v2');
+    const savedWidgets = safeStorage.getItem('as_dashboard_widgets_v2');
     if (savedWidgets) {
       try {
         const parsed = JSON.parse(savedWidgets) as WidgetItem[];
@@ -90,7 +91,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
     }
 
     // 2. Load Banner Config
-    const savedBanner = localStorage.getItem('as_dashboard_banner_config');
+    const savedBanner = safeStorage.getItem('as_dashboard_banner_config');
     if (savedBanner) {
       try {
         setBannerConfig(JSON.parse(savedBanner));
@@ -98,7 +99,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
     }
 
     // 3. Load Goals Config
-    const savedGoals = localStorage.getItem('as_dashboard_goals');
+    const savedGoals = safeStorage.getItem('as_dashboard_goals');
     if (savedGoals) {
       try {
         setGoals(JSON.parse(savedGoals));
@@ -106,7 +107,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
     }
 
     // 4. Load Agenda manual items
-    const savedAgenda = localStorage.getItem('as_dashboard_agenda_items');
+    const savedAgenda = safeStorage.getItem('as_dashboard_agenda_items');
     if (savedAgenda) {
       try {
         setAgendaItems(JSON.parse(savedAgenda));
@@ -114,7 +115,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
     }
 
     // 5. Load Paused Tasks
-    const savedPaused = localStorage.getItem('as_paused_production_tasks');
+    const savedPaused = safeStorage.getItem('as_paused_production_tasks');
     if (savedPaused) {
       try {
         setPausedTaskIds(JSON.parse(savedPaused));
@@ -135,29 +136,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
   // Save changes wrapper functions
   const saveWidgetsToLocal = (updated: WidgetItem[]) => {
     setWidgets(updated);
-    localStorage.setItem('as_dashboard_widgets_v2', JSON.stringify(updated));
+    safeStorage.setItem('as_dashboard_widgets_v2', JSON.stringify(updated));
   };
 
   const saveBannerToLocal = (updated: BannerConfig) => {
     setBannerConfig(updated);
-    localStorage.setItem('as_dashboard_banner_config', JSON.stringify(updated));
+    safeStorage.setItem('as_dashboard_banner_config', JSON.stringify(updated));
   };
 
   const saveGoalsToLocal = (updated: typeof goals) => {
     setGoals(updated);
-    localStorage.setItem('as_dashboard_goals', JSON.stringify(updated));
+    safeStorage.setItem('as_dashboard_goals', JSON.stringify(updated));
   };
 
   // Persist manual Agenda items when changed
   useEffect(() => {
     if (agendaItems.length > 0) {
-      localStorage.setItem('as_dashboard_agenda_items', JSON.stringify(agendaItems));
+      safeStorage.setItem('as_dashboard_agenda_items', JSON.stringify(agendaItems));
     }
   }, [agendaItems]);
 
   // Persist paused tasks
   useEffect(() => {
-    localStorage.setItem('as_paused_production_tasks', JSON.stringify(pausedTaskIds));
+    safeStorage.setItem('as_paused_production_tasks', JSON.stringify(pausedTaskIds));
   }, [pausedTaskIds]);
 
   // Auto-refresh mechanism (every 45 seconds)

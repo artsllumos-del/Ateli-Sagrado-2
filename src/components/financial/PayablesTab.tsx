@@ -117,6 +117,9 @@ export const PayablesTab: React.FC = () => {
         supplierName: supplierName.trim(),
         category,
         amount: numAmount,
+        paidAmount: 0,
+        installmentNumber: 1,
+        status: 'pending',
         issueDate: issueDate || nowStr,
         dueDate,
         totalInstallments: Math.max(1, totalInstallments),
@@ -153,12 +156,13 @@ export const PayablesTab: React.FC = () => {
 
     setIsSettling(true);
     try {
-      await settlePayable(settleItem.id, {
-        amount: numAmount,
-        paymentDate: settleDate,
-        paymentMethod: settleMethod,
-        notes: settleNotes.trim(),
-      });
+      await settlePayable(
+        settleItem.id,
+        numAmount,
+        settleDate,
+        settleMethod,
+        settleNotes.trim()
+      );
       toast.success('Baixa efetuada com sucesso! Lançamento registrado no caixa.');
       setSettleItem(null);
       setScreen('list');

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useAuthContext } from '../context/AuthContext';
 import { BillingCycle } from '../domain/types/auth';
+import { safeStorage } from '../utils/storage';
 
 export interface UseSubscriptionOptions {
   onNavigate?: (view: string) => void;
@@ -46,7 +47,7 @@ export const useSubscription = (
     if (user?.createdAt) return new Date(user.createdAt);
     if (subscription?.startDate) return new Date(subscription.startDate);
     try {
-      const rawUser = localStorage.getItem('as_user');
+      const rawUser = safeStorage.getItem('as_user');
       if (rawUser) {
         const parsed = JSON.parse(rawUser);
         if (parsed.createdAt) return new Date(parsed.createdAt);
@@ -106,7 +107,7 @@ export const useSubscription = (
 
   const daysUntilRenewal = daysRemaining;
 
-  const hasDefaultPaymentMethod = paymentMethods.some(pm => pm.isDefault);
+  const hasDefaultPaymentMethod = (paymentMethods || []).some(pm => Boolean(pm && pm.isDefault));
   const isAutoRenewActive = Boolean(
     subscription && !subscription.cancelAtPeriodEnd && status === 'active' && hasDefaultPaymentMethod
   );

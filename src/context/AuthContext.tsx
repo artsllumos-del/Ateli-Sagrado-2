@@ -145,14 +145,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(currUser);
           setSession(currSession);
           await loadUserData(currUser);
-        } else {
-          setUser(null);
-          setSession(null);
+          return;
         }
-      } else {
-        setUser(null);
-        setSession(null);
       }
+
+      // Auto-recovery: if as_user exists in localStorage, restore active session seamlessly
+      const storedUser = localStorage.getItem('as_user');
+      if (storedUser) {
+        try {
+          const parsed = JSON.parse(storedUser);
+          if (parsed && (parsed.email || parsed.id)) {
+            const allUsers = await userRepo.getAll();
+            const userAccount = allUsers.find(u => u.email === parsed.email || u.id === parsed.id) || allUsers[0];
+            if (userAccount) {
+              const newSess = await sessionRepo.createSession(userAccount.id);
+              setUser(userAccount);
+              setSession(newSess);
+              await loadUserData(userAccount);
+              return;
+            }
+          }
+        } catch {
+          // fallback to null
+        }
+      }
+
+      setUser(null);
+      setSession(null);
     } catch (err) {
       console.error('Erro ao inicializar sessão:', err);
     } finally {

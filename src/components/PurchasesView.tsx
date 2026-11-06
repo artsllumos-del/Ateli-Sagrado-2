@@ -18,7 +18,11 @@ export interface PurchaseNeed {
   totalCost: number;
 }
 
-export const PurchasesView: React.FC = () => {
+export interface PurchasesViewProps {
+  initialFilter?: any;
+}
+
+export const PurchasesView: React.FC<PurchasesViewProps> = () => {
   const { inventory, products, orders, productionTasks, adjustStock } = useDb();
   
   // Screen state: 'list' | 'register_purchase' (eliminates modals!)

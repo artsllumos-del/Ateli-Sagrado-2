@@ -2,18 +2,24 @@ import React from 'react';
 import { Search, X } from 'lucide-react';
 
 export interface FilterOption {
-  id: string;
+  id?: string;
+  value?: string;
   label: string;
   count?: number;
 }
 
 export interface FilterBarProps {
   searchQuery?: string;
+  search?: string;
   onSearchChange?: (query: string) => void;
   searchPlaceholder?: string;
   activeFilter?: string;
+  selectedFilter?: string;
   onFilterChange?: (filterId: string) => void;
   filterOptions?: FilterOption[];
+  segmentedOptions?: FilterOption[];
+  selectedSegment?: string;
+  onSegmentChange?: (segmentId: string) => void;
   extraFilters?: React.ReactNode;
   actions?: React.ReactNode;
   resultCount?: number;
@@ -22,16 +28,25 @@ export interface FilterBarProps {
 
 export const FilterBar: React.FC<FilterBarProps> = ({
   searchQuery,
+  search,
   onSearchChange,
   searchPlaceholder = 'Buscar...',
   activeFilter,
+  selectedFilter,
   onFilterChange,
   filterOptions,
+  segmentedOptions,
+  selectedSegment,
+  onSegmentChange,
   extraFilters,
   actions,
   resultCount,
   className = '',
 }) => {
+  const effectiveSearch = searchQuery !== undefined ? searchQuery : search;
+  const effectiveOptions = filterOptions || segmentedOptions;
+  const effectiveActive = activeFilter || selectedFilter || selectedSegment;
+  const effectiveOnChange = onFilterChange || onSegmentChange;
   return (
     <div className={`space-y-3 ${className}`}>
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -41,12 +56,12 @@ export const FilterBar: React.FC<FilterBarProps> = ({
             <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
-              value={searchQuery || ''}
+              value={effectiveSearch || ''}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-full bg-white pl-9.5 pr-8 py-2 text-xs sm:text-sm rounded-xl border border-slate-200/90 text-slate-850 placeholder:text-slate-400 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 shadow-2xs"
+              className="w-full bg-white pl-9.5 pr-8 py-2 text-xs sm:text-sm rounded-xl border border-slate-200/90 text-slate-855 placeholder:text-slate-400 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 shadow-2xs"
             />
-            {searchQuery && (
+            {effectiveSearch && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
@@ -75,16 +90,17 @@ export const FilterBar: React.FC<FilterBarProps> = ({
       </div>
 
       {/* Segmented Filter Pills (Tabs) */}
-      {(filterOptions && filterOptions.length > 0 && onFilterChange) && (
+      {(effectiveOptions && effectiveOptions.length > 0 && effectiveOnChange) && (
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 no-scrollbar">
           <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/60 shrink-0">
-            {filterOptions.map((opt) => {
-              const isActive = activeFilter === opt.id;
+            {effectiveOptions.map((opt) => {
+              const optId = opt.id ?? opt.value ?? '';
+              const isActive = effectiveActive === optId;
               return (
                 <button
-                  key={opt.id}
+                  key={optId}
                   type="button"
-                  onClick={() => onFilterChange(opt.id)}
+                  onClick={() => effectiveOnChange(optId)}
                   className={`
                     px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-150 whitespace-nowrap cursor-pointer flex items-center gap-1.5
                     ${isActive 

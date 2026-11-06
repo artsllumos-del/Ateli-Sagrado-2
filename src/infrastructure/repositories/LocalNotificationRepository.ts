@@ -1,10 +1,11 @@
 import { INotificationRepository, AppNotificationItem } from '../../domain/repositories/INotificationRepository';
+import { safeStorage } from '../../utils/storage';
 
 const NOTIFS_KEY = 'as_notifications';
 
 export class LocalNotificationRepository implements INotificationRepository {
   private getNotifs(userId: string): AppNotificationItem[] {
-    const raw = localStorage.getItem(NOTIFS_KEY + '_' + userId);
+    const raw = safeStorage.getItem(NOTIFS_KEY + '_' + userId);
     if (raw) {
       try { return JSON.parse(raw); } catch { /* ignore */ }
     }
@@ -30,12 +31,12 @@ export class LocalNotificationRepository implements INotificationRepository {
       }
     ];
 
-    localStorage.setItem(NOTIFS_KEY + '_' + userId, JSON.stringify(defaultNotifs));
+    safeStorage.setItem(NOTIFS_KEY + '_' + userId, JSON.stringify(defaultNotifs));
     return defaultNotifs;
   }
 
   private saveNotifs(userId: string, items: AppNotificationItem[]): void {
-    localStorage.setItem(NOTIFS_KEY + '_' + userId, JSON.stringify(items));
+    safeStorage.setItem(NOTIFS_KEY + '_' + userId, JSON.stringify(items));
   }
 
   async getNotifications(userId: string): Promise<AppNotificationItem[]> {

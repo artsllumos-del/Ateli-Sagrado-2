@@ -1,4 +1,4 @@
-import { 
+import type { 
   BillingPlan, 
   Subscription, 
   OrganizationUsage, 
@@ -6,8 +6,8 @@ import {
   PlanFeatures, 
   BillingCycle,
   PlanId
-} from './types';
-import { getPlanById, BILLING_PLANS } from './plans';
+} from './types.ts';
+import { getPlanById, BILLING_PLANS } from './plans.ts';
 
 export class BillingService {
   /**

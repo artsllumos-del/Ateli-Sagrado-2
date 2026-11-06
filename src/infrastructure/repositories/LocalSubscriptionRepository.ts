@@ -7,12 +7,13 @@ import {
   SubscriptionUsage 
 } from '../../domain/types/auth';
 import { PLANS_SEED } from './MockPlans';
+import { safeStorage } from '../../utils/storage';
 
 const SUBS_KEY = 'as_user_subscriptions';
 
 export class LocalSubscriptionRepository implements ISubscriptionRepository {
   private getSubscriptions(): Record<string, UserSubscription> {
-    const raw = localStorage.getItem(SUBS_KEY);
+    const raw = safeStorage.getItem(SUBS_KEY);
     if (!raw) return {};
     try {
       return JSON.parse(raw);
@@ -22,7 +23,7 @@ export class LocalSubscriptionRepository implements ISubscriptionRepository {
   }
 
   private saveSubscriptions(subs: Record<string, UserSubscription>): void {
-    localStorage.setItem(SUBS_KEY, JSON.stringify(subs));
+    safeStorage.setItem(SUBS_KEY, JSON.stringify(subs));
   }
 
   async getAvailablePlans(): Promise<Plan[]> {
@@ -189,7 +190,7 @@ export class LocalSubscriptionRepository implements ISubscriptionRepository {
     // Record the authentic invoice for this renewal
     try {
       const invoicesKey = 'as_billing_invoices_' + userId;
-      const rawInvs = localStorage.getItem(invoicesKey);
+      const rawInvs = safeStorage.getItem(invoicesKey);
       const invs = rawInvs ? JSON.parse(rawInvs) : [];
       const cycleNameMap: Record<BillingCycle, string> = {
         monthly: 'Mensal',
@@ -206,7 +207,7 @@ export class LocalSubscriptionRepository implements ISubscriptionRepository {
         planName: `Plano Ateliê Sagrado (${cycleNameMap[activeCycle]})`,
         billingCycle: activeCycle
       };
-      localStorage.setItem(invoicesKey, JSON.stringify([newInvoice, ...invs]));
+      safeStorage.setItem(invoicesKey, JSON.stringify([newInvoice, ...invs]));
     } catch { /* ignore */ }
 
     const subs = this.getSubscriptions();
