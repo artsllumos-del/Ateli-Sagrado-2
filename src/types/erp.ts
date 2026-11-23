@@ -370,7 +370,7 @@ export interface OnlinePaymentCharge {
   creditCardBrand?: string;
   creditCardLast4?: string;
   installments?: number;
-  gatewayName: 'asaas' | 'mercadopago' | 'pix_bacen';
+  gatewayName: 'stripe' | 'asaas' | 'mercadopago' | 'pix_bacen';
   idempotencyKey: string;
   paidAt?: string;
   refundedAt?: string;
@@ -381,7 +381,7 @@ export interface OnlinePaymentCharge {
 
 export interface OnlinePaymentConfig {
   enabled: boolean;
-  gateway: 'asaas' | 'mercadopago' | 'pix_bacen';
+  gateway: 'stripe' | 'asaas' | 'mercadopago' | 'pix_bacen';
   apiKey?: string;
   webhookSecret?: string;
   pixKey: string;

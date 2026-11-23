@@ -1,3 +1,5 @@
+'use client';
+
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   UserAccount, 
@@ -14,7 +16,7 @@ import {
   BillingInvoice,
   PaymentMethod
 } from '../domain/types/auth';
-import { LocalAuthRepository } from '../infrastructure/repositories/LocalAuthRepository';
+import { createAuthRepository } from '../infrastructure/repositories';
 import { LocalUserRepository } from '../infrastructure/repositories/LocalUserRepository';
 import { LocalSessionRepository } from '../infrastructure/repositories/LocalSessionRepository';
 import { LocalSubscriptionRepository } from '../infrastructure/repositories/LocalSubscriptionRepository';
@@ -85,8 +87,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-// Instantiate Repositories (Swappable for Supabase in Infrastructure layer)
-const authRepo = new LocalAuthRepository();
+// Instantiate Repositories (Automatically switches to SupabaseAuthRepository when configured)
+const authRepo = createAuthRepository();
 const userRepo = new LocalUserRepository();
 const sessionRepo = new LocalSessionRepository();
 const subRepo = new LocalSubscriptionRepository();

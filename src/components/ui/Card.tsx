@@ -1,4 +1,5 @@
 import React from 'react';
+import { cn } from '../../lib/utils';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   hoverable?: boolean;
@@ -24,13 +25,13 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(({
   return (
     <div
       ref={ref}
-      className={`
-        bg-white rounded-2xl border border-[rgba(42,36,32,0.06)] shadow-xs relative
-        ${flashlight ? 'flashlight-card group' : ''}
-        ${hoverable && !flashlight ? 'transition-all duration-200 hover:shadow-md hover:border-[rgba(42,36,32,0.12)]' : ''}
-        ${paddingStyles[padding]}
-        ${className}
-      `}
+      className={cn(
+        'bg-white rounded-2xl border border-[rgba(42,36,32,0.06)] shadow-xs relative',
+        flashlight && 'flashlight-card group',
+        hoverable && !flashlight && 'transition-all duration-200 hover:shadow-md hover:border-[rgba(42,36,32,0.12)]',
+        paddingStyles[padding],
+        className
+      )}
       {...props}
     >
       {flashlight && <div className="flashlight-border" />}

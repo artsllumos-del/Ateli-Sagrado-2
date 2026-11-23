@@ -148,6 +148,24 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
   const handleExecuteRenewal = async () => {
     setIsRenewing(true);
     try {
+      const checkoutRes = await fetch('/api/stripe/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'subscription',
+          billingCycle: selectedCycle,
+          tenantId: subscription?.organizationId || 'tenant_atelie_sagrado',
+        }),
+      });
+
+      if (checkoutRes.ok) {
+        const checkoutData = await checkoutRes.json();
+        if (checkoutData?.provider === 'stripe' && checkoutData?.url) {
+          window.location.assign(checkoutData.url);
+          return;
+        }
+      }
+
       await renewSubscription(selectedCycle);
       toast.success(
         'Assinatura Renovada com Sucesso!',
@@ -493,9 +511,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
             <div className="bg-amber-500/10 border border-amber-400/30 rounded-2xl p-4 text-xs text-amber-950 flex items-start gap-3">
               <Info size={18} className="text-amber-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-bold">Forma de Pagamento em Fase de Implementação</p>
+                <p className="font-bold">Checkout Stripe + Webhooks Configurado</p>
                 <p className="text-amber-900/90 leading-relaxed">
-                  As formas de pagamento automáticas (como débito recorrente, Pix automático e boleto bancário) estão sendo implementadas. No momento, a renovação é confirmada e registrada diretamente no sistema, garantindo que o seu ateliê continue operando sem pausas e com total tranquilidade.
+                  Quando as variáveis <code className="font-mono bg-amber-100 px-1 rounded">STRIPE_SECRET_KEY</code> e <code className="font-mono bg-amber-100 px-1 rounded">STRIPE_WEBHOOK_SECRET</code> estiverem preenchidas, a renovação redireciona para o Stripe Checkout e reconcilia automaticamente via webhook (com confirmação por e-mail via Resend). Sem chaves configuradas, a renovação opera em modo sandbox local.
                 </p>
               </div>
             </div>

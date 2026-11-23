@@ -3,16 +3,84 @@ import { useDb } from '../context/DbContext';
 import { Order, OrderStatus } from '../types/erp';
 import { 
   Play, Check, Calendar, Users, AlertTriangle, ArrowRight, Shield, Archive, 
-  Layers, Search, Clock, FileText, CheckCircle2, RotateCcw
+  Layers, Search, Clock, FileText, CheckCircle2, RotateCcw, GripVertical
 } from 'lucide-react';
 import { toast } from './Toast';
 import { Pagination } from './Pagination';
 import { PageHeader, StatCard, Badge, Button, EmptyState, ConfirmDialog } from './ui';
 import { motion, AnimatePresence } from 'motion/react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  TouchSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  useDraggable,
+  useDroppable,
+  closestCorners,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+
+interface DroppableStageColumnProps {
+  status: OrderStatus;
+  className: string;
+  children: React.ReactNode;
+}
+
+const DroppableStageColumn: React.FC<DroppableStageColumnProps> = ({ status, className, children }) => {
+  const { setNodeRef, isOver } = useDroppable({ id: status });
+  return (
+    <div
+      ref={setNodeRef}
+      className={`${className} transition-all ${isOver ? 'ring-2 ring-amber-500/70 bg-amber-50/50 scale-[1.005]' : ''}`}
+    >
+      {children}
+    </div>
+  );
+};
+
+interface DraggableOrderCardProps {
+  orderId: string;
+  children: (dragHandleProps: {
+    attributes: Record<string, any>;
+    listeners: Record<string, any> | undefined;
+    isDragging: boolean;
+  }) => React.ReactNode;
+}
+
+const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ orderId, children }) => {
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
+    id: orderId,
+  });
+
+  const style = transform
+    ? { transform: `translate3d(${transform.x}px, ${transform.y}px, 0)` }
+    : undefined;
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={isDragging ? 'opacity-40 z-30' : ''}
+    >
+      {children({ attributes, listeners, isDragging })}
+    </div>
+  );
+};
 
 export const ProductionView: React.FC = () => {
   const { orders, updateOrder, settings, products, inventory, cancelOrder } = useDb();
   const [activeTab, setActiveTab] = useState<'kanban' | 'archived'>('kanban');
+  const [activeDragOrderId, setActiveDragOrderId] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 5 } }),
+    useSensor(KeyboardSensor)
+  );
   
   // Settings / Assigning Responsible
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
@@ -98,6 +166,34 @@ export const ProductionView: React.FC = () => {
       toast.success("Avanço de Etapa", `Pedido ${order.orderNumber} movido para "${stages.find(s => s.status === next)?.label}".`);
     }
   };
+
+  const handleDragStart = (event: DragStartEvent) => {
+    setActiveDragOrderId(String(event.active.id));
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveDragOrderId(null);
+    const { active, over } = event;
+    if (!over) return;
+
+    const orderId = String(active.id);
+    const targetStatus = String(over.id) as OrderStatus;
+    const targetStage = stages.find(s => s.status === targetStatus);
+    if (!targetStage) return;
+
+    const draggedOrder = kanbanOrders.find(o => o.id === orderId);
+    if (!draggedOrder || draggedOrder.status === targetStatus) return;
+
+    updateOrder(draggedOrder.id, { status: targetStatus });
+    toast.success(
+      "Etapa Atualizada via Drag & Drop",
+      `Pedido #${draggedOrder.orderNumber} movido para "${targetStage.label}".`
+    );
+  };
+
+  const activeDragOrder = activeDragOrderId
+    ? kanbanOrders.find(o => o.id === activeDragOrderId) || null
+    : null;
 
   const handleSetResponsible = (orderId: string) => {
     if (!artisanName.trim()) {
@@ -285,7 +381,14 @@ export const ProductionView: React.FC = () => {
             exit={{ opacity: 0, y: -15 }}
             className="space-y-6"
           >
-            {/* Vertical Kanban Board with 2 Columns per Row - No Horizontal Scroll */}
+            {/* Vertical Kanban Board with 2 Columns per Row + @dnd-kit Drag & Drop */}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCorners}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+              onDragCancel={() => setActiveDragOrderId(null)}
+            >
             <div className="pb-4">
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {stages.map(stage => {
@@ -305,8 +408,9 @@ export const ProductionView: React.FC = () => {
                   });
 
                   return (
-                    <div 
-                      key={stage.status} 
+                    <DroppableStageColumn
+                      key={stage.status}
+                      status={stage.status}
                       className={`rounded-2xl border ${stage.color} ${stage.bg} p-5 flex flex-col min-h-[300px] shadow-xs`}
                     >
                       {/* Column Header */}
@@ -332,15 +436,27 @@ export const ProductionView: React.FC = () => {
                       <div className="flex-1 mt-4 space-y-4 pr-1">
                         {sortedStageOrders.map(order => {
                           return (
+                            <DraggableOrderCard key={order.id} orderId={order.id}>
+                              {({ attributes, listeners }) => (
                             <div 
-                              key={order.id}
                               className="bg-white border border-slate-150 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-slate-300 transition-all space-y-3 relative group"
                             >
                               {/* Order metadata & Priority dropdown */}
                               <div className="flex justify-between items-center bg-slate-50/70 p-2.5 rounded-xl border border-slate-100">
-                                <span className="text-[11px] font-bold font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-150/60">
-                                  #{order.orderNumber}
-                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    {...attributes}
+                                    {...listeners}
+                                    className="p-1 text-slate-400 hover:text-amber-700 cursor-grab active:cursor-grabbing rounded"
+                                    title="Arrastar pedido para outra etapa"
+                                  >
+                                    <GripVertical size={13} />
+                                  </button>
+                                  <span className="text-[11px] font-bold font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-150/60">
+                                    #{order.orderNumber}
+                                  </span>
+                                </div>
                                 
                                 <div className="flex items-center gap-1.5">
                                   <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Prioridade:</span>
@@ -519,6 +635,8 @@ export const ProductionView: React.FC = () => {
                                 </button>
                               </div>
                             </div>
+                              )}
+                            </DraggableOrderCard>
                           );
                         })}
 
@@ -529,11 +647,29 @@ export const ProductionView: React.FC = () => {
                           </div>
                         )}
                       </div>
-                    </div>
+                    </DroppableStageColumn>
                   );
                 })}
               </div>
             </div>
+
+              <DragOverlay>
+                {activeDragOrder ? (
+                  <div className="bg-white border-2 border-amber-500 rounded-xl p-4 shadow-xl w-72 space-y-2 rotate-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold font-mono text-amber-800">#{activeDragOrder.orderNumber}</span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800">
+                        {activeDragOrder.priority || 'Média'}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 truncate">{activeDragOrder.clientName}</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {activeDragOrder.items.map(i => `${i.productName} (x${i.quantity})`).join(', ')}
+                    </p>
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
           </motion.div>
         ) : (
           <motion.div

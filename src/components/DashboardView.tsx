@@ -1,10 +1,27 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useDb } from '../context/DbContext';
-import { Settings2, RotateCcw, Clock, Eye, EyeOff, ChevronUp, ChevronDown, Check, X, Sparkles, LayoutGrid, Package, ShoppingBag, Users, FileText, ArrowRight } from 'lucide-react';
+import { Settings2, RotateCcw, Clock, Eye, EyeOff, ChevronUp, ChevronDown, Check, X, Sparkles, LayoutGrid, Package, ShoppingBag, Users, FileText, ArrowRight, GripVertical } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from './Toast';
 import { Tabs, Button, Skeleton } from './ui';
 import { safeStorage } from '../utils/storage';
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  closestCenter,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+  arrayMove,
+  sortableKeyboardCoordinates,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 // Sub-widgets imports
 import { DashboardHeader, BannerConfig, DEFAULT_BANNER } from './dashboard/DashboardHeader';
@@ -39,8 +56,114 @@ const DEFAULT_WIDGETS: WidgetItem[] = [
   { id: 'agenda_activities', label: 'Agenda do Dia & Histórico do ERP', visible: true, width: 'half' },
 ];
 
+interface SortableWidgetRowProps {
+  widget: WidgetItem;
+  idx: number;
+  total: number;
+  onTogglePin: (id: string) => void;
+  onWidthChange: (id: string, width: 'half' | 'full') => void;
+  onToggleVisible: (id: string) => void;
+  onMove: (idx: number, dir: 'up' | 'down') => void;
+}
+
+const SortableWidgetRow: React.FC<SortableWidgetRowProps> = ({
+  widget,
+  idx,
+  total,
+  onTogglePin,
+  onWidthChange,
+  onToggleVisible,
+  onMove,
+}) => {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: widget.id,
+  });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`flex items-center justify-between p-3 rounded-lg border bg-white shadow-3xs ${
+        widget.pinned ? 'border-amber-200 bg-amber-50/5' : 'border-slate-100'
+      } ${isDragging ? 'opacity-70 shadow-md ring-2 ring-amber-400/50 z-20 relative' : ''}`}
+    >
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="p-1 text-slate-400 hover:text-amber-700 cursor-grab active:cursor-grabbing rounded"
+          title="Arrastar para reordenar widget"
+        >
+          <GripVertical size={13} />
+        </button>
+        <button
+          onClick={() => onTogglePin(widget.id)}
+          className={`p-1 rounded cursor-pointer ${
+            widget.pinned ? 'text-amber-500 bg-amber-50' : 'text-slate-300 hover:text-slate-500'
+          }`}
+          title={widget.pinned ? 'Desafixar do topo' : 'Fixar no topo'}
+        >
+          <Sparkles size={13} />
+        </button>
+        <span className="font-bold text-slate-800">{widget.label}</span>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <select
+          value={widget.width}
+          onChange={(e) => onWidthChange(widget.id, e.target.value as 'half' | 'full')}
+          className="text-[10px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5"
+        >
+          <option value="half">50% Largura</option>
+          <option value="full">100% Largura</option>
+        </select>
+
+        <button
+          onClick={() => onToggleVisible(widget.id)}
+          className={`p-1.5 rounded cursor-pointer ${
+            widget.visible ? 'text-slate-800 bg-slate-100 hover:bg-slate-200' : 'text-slate-300 hover:text-slate-400'
+          }`}
+          title={widget.visible ? 'Ocultar widget' : 'Exibir widget'}
+        >
+          {widget.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+        </button>
+
+        <div className="flex items-center gap-0.5 border-l border-slate-150 pl-2">
+          <button
+            disabled={idx === 0}
+            onClick={() => onMove(idx, 'up')}
+            className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
+            title="Mover para cima"
+          >
+            <ChevronUp size={13} />
+          </button>
+          <button
+            disabled={idx === total - 1}
+            onClick={() => onMove(idx, 'down')}
+            className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
+            title="Mover para baixo"
+          >
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQuickAction }) => {
   const { clients, inventory, products, orders, quotes, transactions, productionTasks, syncAllData } = useDb();
+
+  const dndSensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   // Core configurations state
   const [widgets, setWidgets] = useState<WidgetItem[]>(DEFAULT_WIDGETS);
@@ -421,78 +544,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onViewChange, onQu
                       Ative ou desative seções, reordene sua prioridade na página e ajuste se devem ocupar metade (50%) ou a largura inteira (100%) da tela.
                     </p>
 
-                    <div className="space-y-2 border border-slate-100 rounded-xl p-2.5 bg-slate-50/50">
-                      {widgets.map((widget, idx) => (
-                        <div
-                          key={widget.id}
-                          className={`flex items-center justify-between p-3 rounded-lg border bg-white shadow-3xs ${
-                            widget.pinned ? 'border-amber-200 bg-amber-50/5' : 'border-slate-100'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => handleTogglePin(widget.id)}
-                              className={`p-1 rounded cursor-pointer ${
-                                widget.pinned ? 'text-amber-500 bg-amber-50' : 'text-slate-300 hover:text-slate-500'
-                              }`}
-                              title={widget.pinned ? 'Desafixar do topo' : 'Fixar no topo'}
-                            >
-                              <Sparkles size={13} />
-                            </button>
-                            <span className="font-bold text-slate-800">{widget.label}</span>
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            {/* Sizing dropdown */}
-                            <select
-                              value={widget.width}
-                              onChange={(e) => {
-                                const updated = widgets.map(w => w.id === widget.id ? { ...w, width: e.target.value as any } : w);
+                    <DndContext
+                      sensors={dndSensors}
+                      collisionDetection={closestCenter}
+                      onDragEnd={(event: DragEndEvent) => {
+                        const { active, over } = event;
+                        if (!over || active.id === over.id) return;
+                        const oldIndex = widgets.findIndex((w) => w.id === active.id);
+                        const newIndex = widgets.findIndex((w) => w.id === over.id);
+                        if (oldIndex !== -1 && newIndex !== -1) {
+                          saveWidgetsToLocal(arrayMove(widgets, oldIndex, newIndex));
+                        }
+                      }}
+                    >
+                      <SortableContext items={widgets.map((w) => w.id)} strategy={verticalListSortingStrategy}>
+                        <div className="space-y-2 border border-slate-100 rounded-xl p-2.5 bg-slate-50/50">
+                          {widgets.map((widget, idx) => (
+                            <SortableWidgetRow
+                              key={widget.id}
+                              widget={widget}
+                              idx={idx}
+                              total={widgets.length}
+                              onTogglePin={handleTogglePin}
+                              onWidthChange={(id, width) => {
+                                const updated = widgets.map(w => w.id === id ? { ...w, width } : w);
                                 saveWidgetsToLocal(updated);
                               }}
-                              className="text-[10px] bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5"
-                            >
-                              <option value="half">50% Largura</option>
-                              <option value="full">100% Largura</option>
-                            </select>
-
-                            {/* Visibility Toggle */}
-                            <button
-                              onClick={() => {
-                                const updated = widgets.map(w => w.id === widget.id ? { ...w, visible: !w.visible } : w);
+                              onToggleVisible={(id) => {
+                                const updated = widgets.map(w => w.id === id ? { ...w, visible: !w.visible } : w);
                                 saveWidgetsToLocal(updated);
                               }}
-                              className={`p-1.5 rounded cursor-pointer ${
-                                widget.visible ? 'text-slate-800 bg-slate-100 hover:bg-slate-200' : 'text-slate-300 hover:text-slate-400'
-                              }`}
-                              title={widget.visible ? 'Ocultar widget' : 'Exibir widget'}
-                            >
-                              {widget.visible ? <Eye size={13} /> : <EyeOff size={13} />}
-                            </button>
-
-                            {/* Position controls */}
-                            <div className="flex items-center gap-0.5 border-l border-slate-150 pl-2">
-                              <button
-                                disabled={idx === 0}
-                                onClick={() => handleMoveWidget(idx, 'up')}
-                                className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
-                                title="Mover para cima"
-                              >
-                                <ChevronUp size={13} />
-                              </button>
-                              <button
-                                disabled={idx === widgets.length - 1}
-                                onClick={() => handleMoveWidget(idx, 'down')}
-                                className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-30 cursor-pointer"
-                                title="Mover para baixo"
-                              >
-                                <ChevronDown size={13} />
-                              </button>
-                            </div>
-                          </div>
+                              onMove={handleMoveWidget}
+                            />
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                      </SortableContext>
+                    </DndContext>
                   </div>
                 )}
 

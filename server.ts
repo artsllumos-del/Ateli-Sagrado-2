@@ -6,6 +6,17 @@ import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import { BILLING_PLANS, getPlanById } from './src/domain/billing/plans.ts';
 import { BillingService } from './src/domain/billing/BillingService.ts';
+import { createStripeCheckoutSession, processStripeWebhookEvent } from './src/lib/stripe/service.ts';
+import { isStripeConfigured } from './src/lib/stripe/client.ts';
+import { sendTransactionalEmail, isResendConfigured } from './src/lib/email/resend.ts';
+import {
+  welcomeEmailTemplate,
+  orderConfirmationEmailTemplate,
+  passwordResetEmailTemplate,
+  subscriptionRenewedEmailTemplate,
+} from './src/lib/email/templates.ts';
+import { isSupabaseConfigured } from './src/lib/supabase/client.ts';
+import { isSupabaseAdminConfigured } from './src/lib/supabase/admin.ts';
 
 dotenv.config();
 
@@ -40,6 +51,21 @@ const rateLimiter = (req: express.Request, res: express.Response, next: express.
   rateLimitMap.set(ip, clientLimit);
   next();
 };
+
+// Stripe Webhook requires raw body for signature verification
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const signature = (req.headers['stripe-signature'] as string) || null;
+    const rawBody = Buffer.isBuffer(req.body) ? req.body : JSON.stringify(req.body);
+    const result = await processStripeWebhookEvent(rawBody, signature);
+    return res.json(result);
+  } catch (error: any) {
+    return res.status(400).json({
+      received: false,
+      error: error?.message || 'Webhook Stripe inválido.'
+    });
+  }
+});
 
 app.use(express.json({ limit: '10mb' }));
 app.use(rateLimiter);
@@ -3009,6 +3035,93 @@ app.post('/api/ocr/receipt', authenticateToken, requireRole(['VENDEDOR', 'ADMIN'
   }
 });
 
+// ----------------------------------------------------
+// STACK HEALTH, STRIPE CHECKOUT & RESEND EMAIL ROUTES
+// ----------------------------------------------------
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    stack: {
+      runtime: 'Express + Vite (Next.js 14 App Router Ready)',
+      supabaseClient: isSupabaseConfigured(),
+      supabaseAdmin: isSupabaseAdminConfigured(),
+      stripe: isStripeConfigured(),
+      resend: isResendConfigured(),
+      geminiOcr: Boolean(process.env.GEMINI_API_KEY)
+    }
+  });
+});
+
+app.post('/api/stripe/checkout', authenticateToken, async (req, res) => {
+  try {
+    const origin = (req.headers.origin as string) || process.env.VITE_APP_URL || 'http://localhost:3000';
+    const result = await createStripeCheckoutSession({
+      mode: req.body?.mode === 'payment' ? 'payment' : 'subscription',
+      tenantId: req.tenantId || String(req.body?.tenantId || 'tenant_atelie_sagrado'),
+      customerEmail: req.body?.customerEmail || req.user?.email,
+      customerName: req.body?.customerName || req.user?.name,
+      billingCycle: req.body?.billingCycle || 'monthly',
+      amountBrl: typeof req.body?.amountBrl === 'number' ? req.body.amountBrl : undefined,
+      description: req.body?.description,
+      receivableId: req.body?.receivableId,
+      orderId: req.body?.orderId,
+      successUrl: req.body?.successUrl || `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: req.body?.cancelUrl || `${origin}/?checkout=cancelled`
+    });
+    res.json({ success: true, ...result });
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      error: error?.message || 'Erro ao criar sessão Stripe Checkout.'
+    });
+  }
+});
+
+app.post('/api/email/send', authenticateToken, async (req, res) => {
+  try {
+    const { to, template, data, subject, html } = req.body || {};
+    if (!to) {
+      return res.status(400).json({ success: false, error: 'Destinatário (to) é obrigatório.' });
+    }
+
+    let finalSubject = subject as string | undefined;
+    let finalHtml = html as string | undefined;
+
+    if (template === 'welcome') {
+      const tpl = welcomeEmailTemplate(data || { name: 'Artesão', atelierName: 'Ateliê Sagrado' });
+      finalSubject = tpl.subject;
+      finalHtml = tpl.html;
+    } else if (template === 'order_confirmation') {
+      const tpl = orderConfirmationEmailTemplate(data || { clientName: 'Cliente', orderNumber: '0001', totalFormatted: 'R$ 0,00' });
+      finalSubject = tpl.subject;
+      finalHtml = tpl.html;
+    } else if (template === 'password_reset') {
+      const tpl = passwordResetEmailTemplate(data || { resetCode: 'REC-0000', email: String(to) });
+      finalSubject = tpl.subject;
+      finalHtml = tpl.html;
+    } else if (template === 'subscription_renewed') {
+      const tpl = subscriptionRenewedEmailTemplate(data || {
+        atelierName: 'Ateliê Sagrado',
+        cycleLabel: 'Mensal',
+        amountFormatted: 'R$ 49,90',
+        nextRenewalDate: '--/--/----'
+      });
+      finalSubject = tpl.subject;
+      finalHtml = tpl.html;
+    }
+
+    if (!finalSubject || !finalHtml) {
+      return res.status(400).json({ success: false, error: 'Informe um template válido ou subject + html.' });
+    }
+
+    const result = await sendTransactionalEmail({ to, subject: finalSubject, html: finalHtml });
+    res.status(result.success ? 200 : 500).json(result);
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error?.message || 'Erro ao enviar e-mail.' });
+  }
+});
+
 // Swagger / Interactive Developer API visualizer data
 app.get('/api/docs', (req, res) => {
   res.json({
@@ -3023,7 +3136,10 @@ app.get('/api/docs', (req, res) => {
       { method: "POST", path: "/api/clients", description: "Criar novo cliente (criptografa CPF/CNPJ sob LGPD)" },
       { method: "GET", path: "/api/inventory", description: "Gerenciar insumos de produção e níveis de estoque" },
       { method: "POST", path: "/api/ocr/receipt", description: "OCR Inteligente: Envie base64 do recibo e receba itens detalhados preenchidos" },
-      { method: "POST", path: "/api/financial/import", description: "Importador bancário OFX, extratos CSV ou planilhas XLSX" }
+      { method: "POST", path: "/api/financial/import", description: "Importador bancário OFX, extratos CSV ou planilhas XLSX" },
+      { method: "POST", path: "/api/stripe/checkout", description: "Cria sessão Stripe Checkout (assinatura ou cobrança)" },
+      { method: "POST", path: "/api/stripe/webhook", description: "Recebe eventos Stripe com verificação de assinatura e reconciliação" },
+      { method: "POST", path: "/api/email/send", description: "Dispara e-mail transacional via Resend" }
     ]
   });
 });

@@ -3,6 +3,18 @@ node_modules/
 .pnp
 .pnp.js
 
+# Build outputs (Vite, Next.js, Vercel)
+.next/
+out/
+dist/
+build/
+.vercel/
+.turbo/
+
+# Supabase local temp
+supabase/.temp/
+supabase/.branches/
+
 # Testing and Coverage
 coverage/
 

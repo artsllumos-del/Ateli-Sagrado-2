@@ -63,10 +63,17 @@
   --foreground: #2A2420;
   --surface: #FFFFFF;
   --surface-subtle: #FDFBF7;
+  --card: #FFFFFF;
+  --card-foreground: #2A2420;
+  --popover: #FFFFFF;
+  --popover-foreground: #2A2420;
   --muted: #6B6258;
   --muted-foreground: #8C8275;
   --border: rgba(42, 36, 32, 0.08);
   --border-subtle: rgba(42, 36, 32, 0.04);
+  --input: rgba(42, 36, 32, 0.12);
+  --ring: rgba(212, 160, 57, 0.4);
+  --radius: 0.75rem;
   --primary: #D4A039;
   --primary-hover: #B8862A;
   --primary-foreground: #FFFFFF;
@@ -77,6 +84,7 @@
   --success: #3F9461;
   --warning: #D98C2B;
   --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
   --focus-ring: rgba(212, 160, 57, 0.35);
 
   /* Motion & Interaction Timing Tokens (Section 6) */

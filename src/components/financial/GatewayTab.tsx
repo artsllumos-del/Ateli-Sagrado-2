@@ -605,6 +605,7 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                   onChange={e => setGwProvider(e.target.value as any)}
                   className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-gold-500/20 focus:border-gold-500 bg-white"
                 >
+                  <option value="stripe">Stripe Checkout (Cartão / Assinaturas / Webhooks)</option>
                   <option value="pix_bacen">PIX Direto (Banco Central do Brasil)</option>
                   <option value="pagarme">Pagar.me / Stone</option>
                   <option value="asaas">Asaas Gestão Financeira</option>
