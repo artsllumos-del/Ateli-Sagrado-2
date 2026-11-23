@@ -1,6 +1,4 @@
 import { spawn } from 'child_process';
-import fs from 'fs';
-import path from 'path';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -8,13 +6,6 @@ const nextBin = require.resolve('next/dist/bin/next');
 
 const subcommand = process.argv[2] || 'dev';
 const rawArgs = process.argv.slice(3);
-
-if (subcommand === 'dev') {
-  const buildIdPath = path.resolve(process.cwd(), '.next', 'BUILD_ID');
-  if (fs.existsSync(buildIdPath)) {
-    fs.rmSync(path.resolve(process.cwd(), '.next'), { recursive: true, force: true });
-  }
-}
 
 let port = process.env.PORT || '3000';
 let host = process.env.HOST || process.env.HOSTNAME || '0.0.0.0';

@@ -3,13 +3,13 @@ node_modules/
 .pnp
 .pnp.js
 
-# Build outputs (Vite, Next.js, Vercel)
+# Build outputs (Next.js, Vercel, TypeScript)
 .next/
+.next-dev/
 out/
-dist/
-build/
 .vercel/
 .turbo/
+*.tsbuildinfo
 
 # Supabase local temp
 supabase/.temp/
