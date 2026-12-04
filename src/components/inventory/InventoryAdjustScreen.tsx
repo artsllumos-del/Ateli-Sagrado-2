@@ -93,7 +93,7 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
   return (
     <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
       {/* Header with Back button */}
-      <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+      <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <button
@@ -104,7 +104,7 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
               <ArrowLeft size={14} />
               Voltar ao Estoque
             </button>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tracking-tight flex items-center gap-2">
               <ArrowUpDown className="text-amber-600" size={24} />
               Movimentar Saldo de Estoque: {item.name}
             </h2>
@@ -128,14 +128,14 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Form Fields */}
         <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
             {/* Item Current Status Strip */}
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/60 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider block font-mono">
                   Insumo Selecionado
                 </span>
-                <h4 className="font-serif font-bold text-base text-slate-900 mt-0.5">
+                <h4 className="font-bold tracking-tight text-base text-slate-900 mt-0.5">
                   {item.name}
                 </h4>
                 <span className="text-[11px] text-slate-500 font-mono">
@@ -163,7 +163,7 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
               <label className="block text-xs font-bold text-slate-700">
                 Tipo de Operação *
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setAdjustType("add")}
@@ -292,7 +292,7 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
                         </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div>
                           <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">
                             Preço do Lote (R$)
@@ -369,8 +369,8 @@ export const InventoryAdjustScreen: React.FC<InventoryAdjustScreenProps> = ({
 
         {/* Right Column: Summary Card */}
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
-            <h4 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-5">
+            <h4 className="font-bold tracking-tight text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
               <span>Impacto no Saldo</span>
               <DollarSign size={18} className="text-amber-600" />
             </h4>

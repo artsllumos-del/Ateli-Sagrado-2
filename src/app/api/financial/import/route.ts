@@ -1,4 +1,6 @@
 import { authenticateRequest, checkRole, saveDb, writeAuditLog } from '../../../../lib/server/erp-backend';
+import { parseCsvLine, parseLocalizedNumber } from '../../../../utils/finance';
+import { getTodayLocalIso, toDateIsoPrefix } from '../../../../utils/date';
 
 export async function POST(request: Request) {
   const { user, tenantId, db, errorResponse } = authenticateRequest(request);
@@ -20,13 +22,14 @@ export async function POST(request: Request) {
       transactionBlocks.shift();
       transactionBlocks.forEach((block) => {
         const dateMatch = block.match(/<DTPOSTED>(\d{8})/);
-        const amountMatch = block.match(/<TRNAMT>([0-9.-]+)/);
+        const amountMatch = block.match(/<TRNAMT>([0-9.,+-]+)/);
         const memoMatch = block.match(/<MEMO>(.*)/) || block.match(/<NAME>(.*)/);
 
         if (amountMatch && memoMatch) {
-          const rawAmount = parseFloat(amountMatch[1].trim());
-          const memo = memoMatch[1].trim();
-          let parsedDate = new Date().toISOString().split('T')[0];
+          const rawAmount = parseLocalizedNumber(amountMatch[1], NaN);
+          if (isNaN(rawAmount)) return;
+          const memo = memoMatch[1].replace(/<[^>]+>/g, '').trim();
+          let parsedDate = getTodayLocalIso();
           if (dateMatch) {
             const dStr = dateMatch[1].trim();
             parsedDate = `${dStr.substring(0, 4)}-${dStr.substring(4, 6)}-${dStr.substring(6, 8)}`;
@@ -45,20 +48,16 @@ export async function POST(request: Request) {
         }
       });
     } else if (fileType === 'csv' || fileType === 'xlsx') {
-      const lines = contentStr.split('\n');
+      const lines = contentStr.split(/\r?\n/);
       lines.forEach((line, index) => {
         if (index === 0 || !line.trim()) return;
-        const columns = line.split(/[;,]/);
+        const columns = parseCsvLine(line);
         if (columns.length >= 3) {
           const rawDate = columns[0].trim();
           const description = columns[1].trim();
-          const rawVal = parseFloat(columns[2].trim().replace(/[R$\s]/g, '').replace(',', '.'));
+          const rawVal = parseLocalizedNumber(columns[2], NaN);
           if (!isNaN(rawVal)) {
-            let formattedDate = rawDate;
-            if (rawDate.includes('/')) {
-              const [day, month, year] = rawDate.split('/');
-              formattedDate = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
-            }
+            const formattedDate = toDateIsoPrefix(rawDate) || getTodayLocalIso();
             importedTransactions.push({
               id: 'imp_' + Math.random().toString(36).substring(2, 8),
               tenantId,
@@ -91,7 +90,13 @@ export async function POST(request: Request) {
     });
 
     saveDb(db);
-    writeAuditLog(db, user.email, 'Importação financeira concluída', `Importados ${importedTransactions.length} lançamentos na unidade ${tenantId}`);
+    writeAuditLog(
+      db,
+      user.email,
+      'Importação financeira concluída',
+      `Importados ${importedTransactions.length} lançamentos na unidade ${tenantId}`,
+      tenantId
+    );
     return Response.json({ success: true, count: importedTransactions.length, data: importedTransactions });
   } catch {
     return Response.json({ error: 'ImportError', message: 'Ocorreu um erro ao processar o extrato. Verifique a codificação.' }, { status: 500 });

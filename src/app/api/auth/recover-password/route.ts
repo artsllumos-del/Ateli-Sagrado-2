@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import { getDb, saveDb, writeAuditLog } from '../../../../lib/server/erp-backend';
+import { sendTransactionalEmail } from '../../../../lib/email/resend';
+import { passwordResetEmailTemplate } from '../../../../lib/email/templates';
 
 export async function POST(request: Request) {
   const { email } = await request.json().catch(() => ({}));
@@ -9,7 +11,7 @@ export async function POST(request: Request) {
 
   const db = getDb();
   const cleanEmail = email.trim().toLowerCase();
-  const user = db.users.find((u) => u.email && u.email.toLowerCase() === cleanEmail);
+  const user = db.users.find((u) => u.isDeleted !== true && u.email && u.email.toLowerCase() === cleanEmail);
   const resetCode = 'REC-' + crypto.randomBytes(3).toString('hex').toUpperCase();
   const expiresAt = Date.now() + 15 * 60 * 1000;
 
@@ -17,12 +19,28 @@ export async function POST(request: Request) {
   if (user) {
     db.passwordResetTokens.push({ email: cleanEmail, userId: user.id, token: resetCode, expiresAt, used: false });
     saveDb(db);
-    writeAuditLog(db, cleanEmail, 'Recuperação Solicitada', 'Código de recuperação de senha gerado com validade de 15 minutos.');
+    writeAuditLog(
+      db,
+      cleanEmail,
+      'Recuperação Solicitada',
+      'Código de recuperação de senha gerado com validade de 15 minutos.',
+      user.tenantId || 'tenant_atelie_sagrado'
+    );
+
+    try {
+      const tpl = passwordResetEmailTemplate({ resetCode, email: cleanEmail });
+      await sendTransactionalEmail({
+        to: cleanEmail,
+        subject: tpl.subject,
+        html: tpl.html,
+      });
+    } catch {
+      // Email transport errors must not reveal account existence
+    }
   }
 
   return Response.json({
     success: true,
-    message: `Se o e-mail ${cleanEmail} estiver cadastrado no Ateliê Sagrado, as instruções e o código de recuperação foram gerados.`,
-    resetCode,
+    message: `Se o e-mail ${cleanEmail} estiver cadastrado no Ateliê Sagrado, você receberá as instruções de recuperação em sua caixa de entrada.`,
   });
 }

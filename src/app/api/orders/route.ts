@@ -1,6 +1,7 @@
 import { authenticateRequest, checkRole, matchesTenant, saveDb, writeAuditLog } from '../../../lib/server/erp-backend';
 import { getPlanById } from '../../../domain/billing/plans';
 import { BillingService } from '../../../domain/billing/BillingService';
+import { getCurrentMonthLocalIso, getTodayLocalIso } from '../../../utils/date';
 
 export async function GET(request: Request) {
   const { tenantId, db, errorResponse } = authenticateRequest(request);
@@ -29,9 +30,9 @@ export async function POST(request: Request) {
 
   const maxOrders = plan.limits.maxOrdersPerMonth;
   if (maxOrders !== -1 && maxOrders < 9999) {
-    const currentMonth = new Date().toISOString().substring(0, 7);
+    const currentMonth = getCurrentMonthLocalIso();
     const countThisMonth = db.orders.filter(
-      (o) => matchesTenant(o, tenantId) && (o.date || o.createdAt || '').startsWith(currentMonth)
+      (o) => matchesTenant(o, tenantId) && !o.isCancelled && (o.date || o.createdAt || '').startsWith(currentMonth)
     ).length;
     if (countThisMonth >= maxOrders) {
       return Response.json(
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
 
   const tenantOrders = db.orders.filter((o) => matchesTenant(o, tenantId));
   const orderNumber = '00' + (100 + tenantOrders.length + 1);
+  const todayIso = getTodayLocalIso();
   const newOrder = {
     id: 'o' + Date.now(),
     tenantId,
@@ -90,8 +92,8 @@ export async function POST(request: Request) {
     clientName,
     items,
     totalValue,
-    date: date || new Date().toISOString().split('T')[0],
-    dueDate: dueDate || new Date().toISOString().split('T')[0],
+    date: date || todayIso,
+    dueDate: dueDate || todayIso,
     status: 'received',
     productionProgress: 0,
     timeline: [

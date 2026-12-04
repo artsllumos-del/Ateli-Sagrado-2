@@ -8,6 +8,7 @@ import {
 } from '../../domain/types/auth';
 import { PLANS_SEED } from './MockPlans';
 import { safeStorage } from '../../utils/storage';
+import { getTodayLocalIso } from '../../utils/date';
 
 const SUBS_KEY = 'as_user_subscriptions';
 
@@ -201,7 +202,7 @@ export class LocalSubscriptionRepository implements ISubscriptionRepository {
       const newInvoice = {
         id: 'inv_' + Date.now(),
         number: `FAT-${now.getFullYear()}-${String(invs.length + 1).padStart(3, '0')}`,
-        date: now.toISOString().split('T')[0],
+        date: getTodayLocalIso(now),
         amount: this.getCyclePrice(activeCycle),
         status: 'paid' as const,
         planName: `Plano Ateliê Sagrado (${cycleNameMap[activeCycle]})`,

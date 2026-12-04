@@ -1,4 +1,4 @@
-import { authenticateRequest, matchesTenant } from '../../../lib/server/erp-backend';
+import { authenticateRequest, getTenantPaymentConfig, getTenantSettings, matchesTenant } from '../../../lib/server/erp-backend';
 
 export const dynamic = 'force-dynamic';
 
@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   if (errorResponse) return errorResponse;
 
   return Response.json({
-    tenants: db.tenants.filter((t) => t.id === tenantId),
+    tenants: db.tenants.filter((t) => t.id === tenantId && t.isDeleted !== true),
     clients: db.clients.filter((c) => matchesTenant(c, tenantId)),
     inventory: db.inventory.filter((i) => matchesTenant(i, tenantId)),
     products: db.products.filter((p) => matchesTenant(p, tenantId)),
@@ -20,6 +20,7 @@ export async function GET(request: Request) {
     paymentCharges: db.paymentCharges.filter((pc) => matchesTenant(pc, tenantId)),
     notifications: db.notifications.filter((n) => matchesTenant(n, tenantId)),
     ateliers: db.ateliers.filter((a) => matchesTenant(a, tenantId)),
-    settings: db.settings || {},
+    settings: getTenantSettings(db, tenantId),
+    paymentConfig: getTenantPaymentConfig(db, tenantId),
   });
 }

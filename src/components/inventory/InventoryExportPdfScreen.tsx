@@ -72,7 +72,7 @@ export const InventoryExportPdfScreen: React.FC<InventoryExportPdfScreenProps> =
   return (
     <div className="space-y-6 pb-16 font-sans select-none animate-slide-in-up">
       {/* Header with Back button */}
-      <div className="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-3xl shadow-xs">
+      <div className="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <button
@@ -83,7 +83,7 @@ export const InventoryExportPdfScreen: React.FC<InventoryExportPdfScreenProps> =
               <ArrowLeft size={14} />
               Voltar ao Estoque
             </button>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2.5">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tracking-tight flex items-center gap-2.5">
               <BookOpen className="text-amber-600" size={24} />
               {commercialMode ? 'Catálogo Comercial de Matérias-Primas (PDF com Fotos)' : 'Exportação de Catálogo & Relatório em PDF'}
             </h2>
@@ -110,8 +110,8 @@ export const InventoryExportPdfScreen: React.FC<InventoryExportPdfScreenProps> =
         <div className="lg:col-span-8 space-y-6">
           
           {/* Format Selection Card */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-7 shadow-xs space-y-4">
-            <h3 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-7 shadow-xs space-y-4">
+            <h3 className="font-bold tracking-tight text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
               <Sparkles size={16} className="text-amber-600" />
               1. Formato do Documento
             </h3>
@@ -167,8 +167,8 @@ export const InventoryExportPdfScreen: React.FC<InventoryExportPdfScreenProps> =
           </div>
 
           {/* Filtering Parameters Card */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-7 shadow-xs space-y-5">
-            <h3 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-7 shadow-xs space-y-5">
+            <h3 className="font-bold tracking-tight text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center gap-2">
               <Filter size={16} className="text-amber-600" />
               2. Filtros e Seleção das Peças
             </h3>
@@ -303,8 +303,8 @@ export const InventoryExportPdfScreen: React.FC<InventoryExportPdfScreenProps> =
 
         {/* Right Column: Live Document Preview Card */}
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
-            <h4 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-5">
+            <h4 className="font-bold tracking-tight text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
               <span>Resumo da Emissão</span>
               <FileDown size={18} className="text-amber-600" />
             </h4>

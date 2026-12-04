@@ -1,11 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { DEFAULT_ROSARY_TEMPLATES, DEFAULT_STUDIO_RULES } from '../studio/catalogHelpers';
+import type {
+  StudioClientAccount,
+  StudioCreation,
+  StudioTenantConfig,
+} from '../../types/studio';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'ateliesagradosecuritykey2026_32';
-const JWT_SECRET = process.env.JWT_SECRET || 'atelie-sagrado-super-secret-key-2026';
+const RUNTIME_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+const RUNTIME_JWT_SECRET = crypto.randomBytes(32).toString('hex');
+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || RUNTIME_ENCRYPTION_KEY;
+const JWT_SECRET = process.env.JWT_SECRET || RUNTIME_JWT_SECRET;
 const IV_LENGTH = 16;
 
 export interface ErpDatabaseSchema {
@@ -21,6 +29,7 @@ export interface ErpDatabaseSchema {
   productionTasks: any[];
   transactions: any[];
   settings: any;
+  tenantSettings?: Record<string, any>;
   notifications: any[];
   auditLogs: any[];
   passwordResetTokens: any[];
@@ -34,6 +43,16 @@ export interface ErpDatabaseSchema {
     autoReconcile: boolean;
     sandbox: boolean;
   };
+  tenantPaymentConfigs?: Record<string, {
+    enabled: boolean;
+    gateway: string;
+    pixKey: string;
+    autoReconcile: boolean;
+    sandbox: boolean;
+  }>;
+  studioClients: StudioClientAccount[];
+  studioCreations: StudioCreation[];
+  studioConfigs?: Record<string, StudioTenantConfig>;
 }
 
 export interface RequestUser {
@@ -79,8 +98,53 @@ export function decryptField(text: string): string {
   }
 }
 
+/**
+ * Hashes password using per-user random salt with scrypt.
+ * Format: `scrypt:<saltHex>:<derivedKeyHex>`
+ */
 export function hashPassword(password: string): string {
-  return crypto.createHash('sha256').update(password + 'atelie-salt-2026').digest('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+/**
+ * Verifies a plaintext password against either a modern `scrypt:<salt>:<hash>`
+ * or a legacy SHA-256 hex digest.
+ */
+export function verifyPassword(password: string, storedHash: string): { valid: boolean; needsRehash: boolean } {
+  if (!password || !storedHash || typeof storedHash !== 'string') {
+    return { valid: false, needsRehash: false };
+  }
+
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3) return { valid: false, needsRehash: false };
+    const [, salt, expectedHex] = parts;
+    try {
+      const derivedBuf = crypto.scryptSync(password, salt, 64);
+      const expectedBuf = Buffer.from(expectedHex, 'hex');
+      if (derivedBuf.length !== expectedBuf.length) {
+        return { valid: false, needsRehash: false };
+      }
+      return { valid: crypto.timingSafeEqual(derivedBuf, expectedBuf), needsRehash: false };
+    } catch {
+      return { valid: false, needsRehash: false };
+    }
+  }
+
+  // Legacy SHA-256 support (auto-migrated on login)
+  const legacyHash = crypto.createHash('sha256').update(password + 'atelie-salt-2026').digest('hex');
+  try {
+    const legacyBuf = Buffer.from(legacyHash, 'hex');
+    const storedBuf = Buffer.from(storedHash, 'hex');
+    if (legacyBuf.length === storedBuf.length && crypto.timingSafeEqual(legacyBuf, storedBuf)) {
+      return { valid: true, needsRehash: true };
+    }
+  } catch {
+    // ignore malformed hex
+  }
+  return { valid: false, needsRehash: false };
 }
 
 function base64UrlEncode(str: string): string {
@@ -152,6 +216,28 @@ export function verifyJwt(token: string): any | null {
   }
 }
 
+const DEFAULT_SETTINGS = {
+  companyName: 'Ateliê Sagrado',
+  logo: '📿',
+  cnpj: '12.345.678/0001-90',
+  phone: '(11) 98765-4321',
+  address: 'Rua das Rosas, 108, Bairro das Graças - São Paulo/SP',
+  defaultMarginPercent: 120,
+  indirectCosts: 5.5,
+  laborHourlyRate: 25.0,
+  theme: 'light',
+  language: 'pt-BR',
+  notificationsEnabled: true,
+};
+
+const DEFAULT_PAYMENT_CONFIG = {
+  enabled: false,
+  gateway: 'pix_bacen',
+  pixKey: 'pix@ateliesagrado.com.br',
+  autoReconcile: true,
+  sandbox: true,
+};
+
 function createDefaultDatabase(): ErpDatabaseSchema {
   return {
     tenants: [
@@ -178,7 +264,7 @@ function createDefaultDatabase(): ErpDatabaseSchema {
         username: 'admin',
         name: 'Administrador Titular',
         email: 'admin@atelie.com',
-        password: hashPassword('123456'),
+        password: hashPassword('301310Lr'),
         role: 'ADMIN',
         tenantId: 'tenant_atelie_sagrado',
         photo: '',
@@ -193,38 +279,27 @@ function createDefaultDatabase(): ErpDatabaseSchema {
     orders: [],
     productionTasks: [],
     transactions: [],
-    settings: {
-      companyName: 'Ateliê Sagrado',
-      logo: '📿',
-      cnpj: '12.345.678/0001-90',
-      phone: '(11) 98765-4321',
-      address: 'Rua das Rosas, 108, Bairro das Graças - São Paulo/SP',
-      defaultMarginPercent: 120,
-      indirectCosts: 5.5,
-      laborHourlyRate: 25.0,
-      theme: 'light',
-      language: 'pt-BR',
-      notificationsEnabled: true,
+    settings: { ...DEFAULT_SETTINGS },
+    tenantSettings: {
+      tenant_atelie_sagrado: { ...DEFAULT_SETTINGS },
     },
     notifications: [],
     auditLogs: [
       {
         id: 'l1',
+        tenantId: 'tenant_atelie_sagrado',
         user: 'admin@atelie.com',
         action: 'Sistema Inicializado',
         timestamp: new Date().toISOString(),
-        details: 'Ateliê Sagrado ERP inicializado em Next.js 14 App Router.',
+        details: 'Ateliê Sagrado ERP inicializado em Next.js App Router.',
       },
     ],
     payables: [],
     receivables: [],
     paymentCharges: [],
-    paymentConfig: {
-      enabled: false,
-      gateway: 'pix_bacen',
-      pixKey: 'pix@ateliesagrado.com.br',
-      autoReconcile: true,
-      sandbox: true,
+    paymentConfig: { ...DEFAULT_PAYMENT_CONFIG },
+    tenantPaymentConfigs: {
+      tenant_atelie_sagrado: { ...DEFAULT_PAYMENT_CONFIG },
     },
     subscriptions: [],
     ateliers: [
@@ -240,6 +315,15 @@ function createDefaultDatabase(): ErpDatabaseSchema {
       },
     ],
     passwordResetTokens: [],
+    studioClients: [],
+    studioCreations: [],
+    studioConfigs: {
+      tenant_atelie_sagrado: {
+        materials: {},
+        templates: DEFAULT_ROSARY_TEMPLATES,
+        rules: { ...DEFAULT_STUDIO_RULES },
+      },
+    },
   };
 }
 
@@ -282,15 +366,13 @@ export function getDb(): ErpDatabaseSchema {
   db.payables = db.payables || [];
   db.receivables = db.receivables || [];
   db.paymentCharges = db.paymentCharges || [];
-  if (!db.paymentConfig) {
-    db.paymentConfig = {
-      enabled: false,
-      gateway: 'pix_bacen',
-      pixKey: 'pix@ateliesagrado.com.br',
-      autoReconcile: true,
-      sandbox: true,
-    };
-  }
+  db.settings = db.settings || { ...DEFAULT_SETTINGS };
+  db.tenantSettings = db.tenantSettings || {};
+  db.paymentConfig = db.paymentConfig || { ...DEFAULT_PAYMENT_CONFIG };
+  db.tenantPaymentConfigs = db.tenantPaymentConfigs || {};
+  db.studioClients = db.studioClients || [];
+  db.studioCreations = db.studioCreations || [];
+  db.studioConfigs = db.studioConfigs || {};
   return db;
 }
 
@@ -299,8 +381,12 @@ export function saveDb(db: ErpDatabaseSchema): void {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf8');
 }
 
+export function isActiveRecord(item: any): boolean {
+  return Boolean(item) && item.isDeleted !== true;
+}
+
 export function matchesTenant(item: any, tenantId: string): boolean {
-  if (!item) return false;
+  if (!item || !isActiveRecord(item)) return false;
   const itemTenant = item.tenantId || item.organizationId;
   if (!itemTenant) {
     return tenantId === 'tenant_atelie_sagrado';
@@ -308,9 +394,67 @@ export function matchesTenant(item: any, tenantId: string): boolean {
   return itemTenant === tenantId;
 }
 
-export function writeAuditLog(db: ErpDatabaseSchema, user: string, action: string, details: string) {
+export function getTenantSettings(db: ErpDatabaseSchema, tenantId: string): any {
+  const tenantRecord = db.tenants.find((t) => t.id === tenantId);
+  const perTenant = db.tenantSettings?.[tenantId] || tenantRecord?.settings;
+  if (perTenant) {
+    return { ...DEFAULT_SETTINGS, ...perTenant };
+  }
+  if (tenantId === 'tenant_atelie_sagrado' && db.settings) {
+    return { ...DEFAULT_SETTINGS, ...db.settings };
+  }
+  return {
+    ...DEFAULT_SETTINGS,
+    companyName: tenantRecord?.nomeFantasia || tenantRecord?.name || DEFAULT_SETTINGS.companyName,
+    cnpj: tenantRecord?.document || '',
+    phone: tenantRecord?.phone || '',
+    address: tenantRecord?.address || '',
+  };
+}
+
+export function updateTenantSettings(db: ErpDatabaseSchema, tenantId: string, patch: Record<string, any>): any {
+  const current = getTenantSettings(db, tenantId);
+  const updated = { ...current, ...patch };
+  db.tenantSettings = db.tenantSettings || {};
+  db.tenantSettings[tenantId] = updated;
+  if (tenantId === 'tenant_atelie_sagrado') {
+    db.settings = updated;
+  }
+  return updated;
+}
+
+export function getTenantPaymentConfig(db: ErpDatabaseSchema, tenantId: string) {
+  const perTenant = db.tenantPaymentConfigs?.[tenantId];
+  if (perTenant) {
+    return { ...DEFAULT_PAYMENT_CONFIG, ...perTenant };
+  }
+  if (tenantId === 'tenant_atelie_sagrado' && db.paymentConfig) {
+    return { ...DEFAULT_PAYMENT_CONFIG, ...db.paymentConfig };
+  }
+  return { ...DEFAULT_PAYMENT_CONFIG };
+}
+
+export function updateTenantPaymentConfig(db: ErpDatabaseSchema, tenantId: string, patch: Record<string, any>) {
+  const current = getTenantPaymentConfig(db, tenantId);
+  const updated = { ...current, ...patch };
+  db.tenantPaymentConfigs = db.tenantPaymentConfigs || {};
+  db.tenantPaymentConfigs[tenantId] = updated;
+  if (tenantId === 'tenant_atelie_sagrado') {
+    db.paymentConfig = updated;
+  }
+  return updated;
+}
+
+export function writeAuditLog(
+  db: ErpDatabaseSchema,
+  user: string,
+  action: string,
+  details: string,
+  tenantId: string = 'tenant_atelie_sagrado'
+) {
   const newLog = {
     id: 'l' + Date.now() + Math.random().toString(36).substring(2, 6),
+    tenantId,
     user,
     action,
     timestamp: new Date().toISOString(),
@@ -329,82 +473,75 @@ export function authenticateRequest(request: Request): {
 } {
   const db = getDb();
   const authHeader = request.headers.get('authorization');
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
 
-  let user: any = null;
-  if (token) {
-    user = verifyJwt(token);
+  const tokenPayload = token ? verifyJwt(token) : null;
+  if (!tokenPayload || !tokenPayload.id || tokenPayload.type === 'studio_client') {
+    return {
+      user: { id: '', name: '', email: '', role: '' },
+      tenantId: '',
+      db,
+      errorResponse: Response.json(
+        { error: 'Não autorizado', message: 'Sessão inválida ou expirada. Faça login novamente.' },
+        { status: 401 }
+      ),
+    };
   }
 
-  const headerTenant = request.headers.get('x-tenant-id') || '';
-
-  if (!user) {
-    const userEmail = request.headers.get('x-user-email') || '';
-    const userId = request.headers.get('x-user-id') || '';
-
-    if (userEmail || userId) {
-      user = db.users.find(
-        (u: any) =>
-          (userEmail && u.email && u.email.toLowerCase() === userEmail.toLowerCase()) ||
-          (userId && u.id === userId)
-      );
-    }
-
-    if (!user) {
-      const tenantUsers = db.users.filter((u: any) =>
-        matchesTenant(u, headerTenant || 'tenant_atelie_sagrado')
-      );
-      user =
-        tenantUsers.find((u: any) => (u.role || '').toUpperCase() === 'ADMIN') ||
-        db.users.find((u: any) => (u.role || '').toUpperCase() === 'ADMIN') ||
-        db.users[0];
-    }
-
-    if (!user) {
-      user = {
-        id: 'user_artesao_admin',
-        name: 'Mestre Artesão',
-        email: 'artesao@ateliesagrado.com.br',
-        role: 'ADMIN',
-        isAdmin: true,
-        isOwner: true,
-        activeTenantId: headerTenant || 'tenant_atelie_sagrado',
+  const storedUser = db.users.find((u: any) => u.id === tokenPayload.id && u.isDeleted !== true);
+  const user: RequestUser = storedUser
+    ? {
+        id: storedUser.id,
+        name: storedUser.name,
+        username: storedUser.username,
+        email: storedUser.email,
+        role: storedUser.role,
+        isAdmin: storedUser.isAdmin,
+        isOwner: storedUser.isOwner,
+        tenantId: storedUser.tenantId,
+        activeTenantId: storedUser.activeTenantId,
+        tenants: storedUser.tenants,
+      }
+    : {
+        id: tokenPayload.id,
+        name: tokenPayload.name || '',
+        username: tokenPayload.username,
+        email: tokenPayload.email || '',
+        role: tokenPayload.role || '',
+        tenantId: tokenPayload.tenantId,
+        activeTenantId: tokenPayload.activeTenantId,
       };
-    }
-  }
 
   const userTenant = user.activeTenantId || user.tenantId || 'tenant_atelie_sagrado';
-  const allowedTenants = [userTenant, ...(user.tenants || []).map((t: any) => t.tenantId)].filter(Boolean);
+  const ownedTenants = db.tenants.filter((t: any) => t.ownerId === user.id).map((t: any) => t.id);
+  const memberTenants = (user.tenants || []).map((t: any) => t.tenantId);
+  const allowedTenants = Array.from(new Set([userTenant, ...ownedTenants, ...memberTenants].filter(Boolean)));
 
+  const headerTenant = request.headers.get('x-tenant-id') || '';
   let tenantId = userTenant;
   if (headerTenant && headerTenant !== userTenant) {
     if (!allowedTenants.includes(headerTenant)) {
-      if ((user.role || '').toUpperCase() === 'ADMIN' || user.isAdmin || user.isOwner) {
-        tenantId = headerTenant;
-      } else {
-        return {
-          user,
-          tenantId: userTenant,
-          db,
-          errorResponse: Response.json(
-            {
-              error: 'Isolamento Multi-Tenant',
-              message: 'Acesso negado: Você não possui autorização para acessar os dados de outra organização.',
-            },
-            { status: 403 }
-          ),
-        };
-      }
-    } else {
-      tenantId = headerTenant;
+      return {
+        user,
+        tenantId: userTenant,
+        db,
+        errorResponse: Response.json(
+          {
+            error: 'Isolamento Multi-Tenant',
+            message: 'Acesso negado: Você não possui autorização para acessar os dados de outra organização.',
+          },
+          { status: 403 }
+        ),
+      };
     }
+    tenantId = headerTenant;
   }
 
   return { user, tenantId, db };
 }
 
 export function checkRole(user: RequestUser | undefined, roles: string[]): Response | null {
-  if (!user) {
+  if (!user || !user.id) {
     return Response.json({ error: 'Não autorizado', message: 'Acesso não autenticado.' }, { status: 401 });
   }
 
@@ -437,3 +574,129 @@ export function checkRole(user: RequestUser | undefined, roles: string[]): Respo
     { status: 403 }
   );
 }
+
+export function getTenantStudioConfig(db: ErpDatabaseSchema, tenantId: string): StudioTenantConfig {
+  const existing = db.studioConfigs?.[tenantId];
+  return {
+    materials: existing?.materials ? { ...existing.materials } : {},
+    templates:
+      existing?.templates && existing.templates.length > 0
+        ? existing.templates
+        : DEFAULT_ROSARY_TEMPLATES.map((t) => ({ ...t })),
+    rules: {
+      ...DEFAULT_STUDIO_RULES,
+      ...(existing?.rules || {}),
+    },
+  };
+}
+
+export function updateTenantStudioConfig(
+  db: ErpDatabaseSchema,
+  tenantId: string,
+  patch: Partial<StudioTenantConfig>
+): StudioTenantConfig {
+  const current = getTenantStudioConfig(db, tenantId);
+  const updated: StudioTenantConfig = {
+    materials: patch.materials ? { ...current.materials, ...patch.materials } : current.materials,
+    templates: patch.templates ?? current.templates,
+    rules: patch.rules ? { ...current.rules, ...patch.rules } : current.rules,
+  };
+  db.studioConfigs = db.studioConfigs || {};
+  db.studioConfigs[tenantId] = updated;
+  return updated;
+}
+
+export function authenticateStudioClient(
+  request: Request,
+  expectedTenantId?: string
+): {
+  client: StudioClientAccount | null;
+  tenantId: string;
+  db: ErpDatabaseSchema;
+  errorResponse?: Response;
+} {
+  const db = getDb();
+  const authHeader = request.headers.get('authorization');
+  const token = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const payload = token ? verifyJwt(token) : null;
+
+  if (!payload || !payload.id || payload.type !== 'studio_client') {
+    return {
+      client: null,
+      tenantId: expectedTenantId || 'tenant_atelie_sagrado',
+      db,
+      errorResponse: Response.json(
+        { error: 'Não autorizado', message: 'Faça login no Studio Virtual para continuar.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const client = db.studioClients.find((c) => c.id === payload.id);
+  if (!client) {
+    return {
+      client: null,
+      tenantId: expectedTenantId || payload.tenantId || 'tenant_atelie_sagrado',
+      db,
+      errorResponse: Response.json(
+        { error: 'Não autorizado', message: 'Conta de cliente não encontrada.' },
+        { status: 401 }
+      ),
+    };
+  }
+
+  const tenantId = expectedTenantId || client.tenantId || 'tenant_atelie_sagrado';
+  if (client.tenantId && client.tenantId !== tenantId) {
+    return {
+      client: null,
+      tenantId,
+      db,
+      errorResponse: Response.json(
+        { error: 'Acesso negado', message: 'Cliente não pertence a este ateliê.' },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { client, tenantId, db };
+}
+
+export function computeTenantInventoryAvailability(db: ErpDatabaseSchema, tenantId: string): Map<string, number> {
+  const reservedMap = new Map<string, number>();
+  const productMap = new Map<string, any>();
+
+  db.products.filter((p) => matchesTenant(p, tenantId)).forEach((p) => {
+    productMap.set(p.id, p);
+  });
+
+  db.quotes
+    .filter(
+      (q) =>
+        matchesTenant(q, tenantId) &&
+        (q.status === 'pending' || q.status === 'analysis' || q.status === 'approved')
+    )
+    .forEach((q) => {
+      (q.items || []).forEach((qi: any) => {
+        const composition = qi.customComposition || productMap.get(qi.productId)?.composition || [];
+        composition.forEach((comp: any) => {
+          if (!comp.materialId) return;
+          const current = reservedMap.get(comp.materialId) || 0;
+          reservedMap.set(comp.materialId, current + (Number(comp.quantity) || 0) * (Number(qi.quantity) || 1));
+        });
+      });
+    });
+
+  const availableMap = new Map<string, number>();
+  db.inventory
+    .filter((item) => matchesTenant(item, tenantId))
+    .forEach((item) => {
+      const quoteReserved = reservedMap.get(item.id) || 0;
+      const storedReserved = Number(item.reserved || 0);
+      const effectiveReserved = Math.max(quoteReserved, storedReserved);
+      const qty = Number(item.quantity || 0);
+      availableMap.set(item.id, Math.max(0, Number((qty - effectiveReserved).toFixed(2))));
+    });
+
+  return availableMap;
+}
+

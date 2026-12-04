@@ -1,4 +1,5 @@
 import { authenticateRequest, checkRole, matchesTenant, saveDb, writeAuditLog } from '../../../../../lib/server/erp-backend';
+import { addDaysLocal, getTodayLocalIso } from '../../../../../utils/date';
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const { user, tenantId, db, errorResponse } = authenticateRequest(request);
@@ -17,8 +18,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
   const missingMaterials: any[] = [];
   (quote.items || []).forEach((item: any) => {
     const prod = db.products.find((p) => p.id === item.productId && matchesTenant(p, tenantId));
-    if (prod?.composition) {
-      prod.composition.forEach((comp: any) => {
+    const composition = item.customComposition || prod?.composition;
+    if (composition) {
+      composition.forEach((comp: any) => {
         const mat = db.inventory.find((i) => i.id === comp.materialId && matchesTenant(i, tenantId));
         if (mat) {
           const reqQty = comp.quantity * item.quantity;
@@ -39,8 +41,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
 
   (quote.items || []).forEach((item: any) => {
     const prod = db.products.find((p) => p.id === item.productId && matchesTenant(p, tenantId));
-    if (prod?.composition) {
-      prod.composition.forEach((comp: any) => {
+    const composition = item.customComposition || prod?.composition;
+    if (composition) {
+      composition.forEach((comp: any) => {
         const mat = db.inventory.find((i) => i.id === comp.materialId && matchesTenant(i, tenantId));
         if (mat) {
           const deducted = Number((comp.quantity * item.quantity).toFixed(2));
@@ -67,7 +70,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
   });
 
   quote.status = 'converted';
-  const year = new Date().getFullYear();
+  const todayIso = getTodayLocalIso();
+  const year = todayIso.slice(0, 4);
   const orderNumber = `PED-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
   const quoteRefCode = `Q-${quote.id.substring(6, 11).toUpperCase()}`;
 
@@ -87,8 +91,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
       total: i.total || (i.unitPrice || i.price || 0) * i.quantity,
     })),
     totalValue: quote.total,
-    date: new Date().toISOString().split('T')[0],
-    dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    date: todayIso,
+    dueDate: addDaysLocal(todayIso, 10),
     status: 'received',
     productionProgress: 0,
     timeline: [

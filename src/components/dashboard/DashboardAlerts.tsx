@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Hammer, Package, FileText, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { Order, InventoryItem, Quote, ProductionTask } from '../../types/erp';
-import { Badge, EmptyState } from '../ui';
+import { getTodayLocalIso, isDateOverdue } from '../../utils/date';
 
 interface DashboardAlertsProps {
   onViewChange: (view: string, params?: Record<string, any>) => void;
@@ -20,49 +20,43 @@ export const DashboardAlerts: React.FC<DashboardAlertsProps> = ({
   productionTasks,
   pausedTaskIds,
 }) => {
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayLocalIso();
 
-  // 1. Production Alerts
-  const delayedOrders = activeOrders.filter(o => 
-    !['completed', 'shipped', 'delivered'].includes(o.status) && 
-    new Date(o.dueDate) < new Date(todayStr)
+  const delayedOrders = activeOrders.filter(
+    (o) =>
+      !o.isCancelled &&
+      !['completed', 'shipped', 'delivered', 'cancelled'].includes(o.status) &&
+      isDateOverdue(o.dueDate, todayStr)
   );
 
-  const pausedTasks = productionTasks.filter(t => pausedTaskIds.includes(t.id));
-
-  // Find materials needed but out of stock
-  const outOfStockMaterials = inventory.filter(i => !i.isDeleted && i.quantity === 0);
-
-  // 2. Stock Alerts
-  const criticalStockItems = inventory.filter(i => !i.isDeleted && i.quantity === 0);
-  const lowStockItems = inventory.filter(i => !i.isDeleted && i.quantity > 0 && i.quantity <= i.minQuantity);
-  const reorderPointItems = inventory.filter(i => {
+  const pausedTasks = productionTasks.filter((t) => pausedTaskIds.includes(t.id));
+  const criticalStockItems = inventory.filter((i) => !i.isDeleted && i.quantity === 0);
+  const lowStockItems = inventory.filter(
+    (i) => !i.isDeleted && i.quantity > 0 && i.quantity <= i.minQuantity
+  );
+  const reorderPointItems = inventory.filter((i) => {
     if (i.isDeleted) return false;
     const avail = i.available ?? i.quantity;
     const point = i.reorderPoint || i.minQuantity;
     return avail > 0 && avail <= point && i.quantity > i.minQuantity;
   });
-  const reservedExhaustedItems = inventory.filter(i => {
+  const reservedExhaustedItems = inventory.filter((i) => {
     if (i.isDeleted) return false;
     const avail = i.available ?? i.quantity;
     return i.quantity > 0 && avail === 0 && (i.reserved || 0) > 0;
   });
 
-  // 3. Commercial Alerts & Reservations
-  const pendingQuotes = quotes.filter(q => !q.isDeleted && q.status === 'pending');
-  const quotesWithReservations = quotes.filter(q => !q.isDeleted && (q.status === 'pending' || q.status === 'analysis'));
+  const quotesWithReservations = quotes.filter(
+    (q) => !q.isDeleted && (q.status === 'pending' || q.status === 'analysis')
+  );
 
-  // Let's bundle alerts in an orderly array
   interface AlertItem {
     id: string;
-    type: string;
     title: string;
     message: string;
-    priority: 'high' | 'medium' | 'low';
+    priority: 'Alta' | 'Média' | 'Baixa';
     icon: React.ReactNode;
-    bgColor: string;
-    borderColor: string;
-    textColor: string;
+    accentText: string;
     actionText: string;
     targetView: string;
     targetParams?: Record<string, any>;
@@ -70,191 +64,160 @@ export const DashboardAlerts: React.FC<DashboardAlertsProps> = ({
 
   const alertsList: AlertItem[] = [];
 
-  // Delayed orders
   if (delayedOrders.length > 0) {
     alertsList.push({
       id: 'delayed_orders',
-      type: 'production',
-      title: 'Pedidos de Venda Atrasados',
-      message: `${delayedOrders.length} pedido(s) estão com entrega atrasada! (${delayedOrders.map(o => o.orderNumber).slice(0, 3).join(', ')}).`,
-      priority: 'high',
-      icon: <Hammer className="text-rose-600" size={15} />,
-      bgColor: 'bg-rose-50/80',
-      borderColor: 'border-rose-150',
-      textColor: 'text-rose-900',
-      actionText: 'Ver Pedidos Atrasados',
+      title: 'Pedidos em Atraso',
+      message: `${delayedOrders.length} pedido(s) ultrapassaram o prazo (${delayedOrders
+        .map((o) => o.orderNumber)
+        .slice(0, 3)
+        .join(', ')}).`,
+      priority: 'Alta',
+      icon: <Hammer className="text-rose-600 dark:text-rose-400" size={14} />,
+      accentText: 'text-rose-600 dark:text-rose-400',
+      actionText: 'Ver Pedidos',
       targetView: 'orders',
-      targetParams: { status: 'delayed' }
+      targetParams: { status: 'delayed' },
     });
   }
 
-  // Paused productions
   if (pausedTasks.length > 0) {
     alertsList.push({
       id: 'paused_productions',
-      type: 'production',
-      title: 'Produções Paradas / Pausadas',
-      message: `${pausedTasks.length} peça(s) foram pausadas no chão de fábrica (${pausedTasks.map(t => t.productName).slice(0, 2).join(', ')}).`,
-      priority: 'high',
-      icon: <AlertTriangle className="text-rose-600" size={15} />,
-      bgColor: 'bg-rose-50/80',
-      borderColor: 'border-rose-150',
-      textColor: 'text-rose-900',
-      actionText: 'Retomar Produção',
-      targetView: 'production'
+      title: 'Produções Pausadas',
+      message: `${pausedTasks.length} peça(s) pausadas no chão de fábrica.`,
+      priority: 'Alta',
+      icon: <AlertTriangle className="text-rose-600 dark:text-rose-400" size={14} />,
+      accentText: 'text-rose-600 dark:text-rose-400',
+      actionText: 'Retomar',
+      targetView: 'production',
     });
   }
 
-  // Critical out of stock
-  if (outOfStockMaterials.length > 0) {
-    alertsList.push({
-      id: 'out_of_stock_mats',
-      type: 'production',
-      title: 'Falta de Matéria-Prima',
-      message: `Há ${outOfStockMaterials.length} insumo(s) zerado(s) em estoque: ${outOfStockMaterials.map(m => m.name).slice(0, 3).join(', ')}.`,
-      priority: 'high',
-      icon: <Package className="text-rose-600" size={15} />,
-      bgColor: 'bg-rose-50/80',
-      borderColor: 'border-rose-150',
-      textColor: 'text-rose-900',
-      actionText: 'Comprar Insumos',
-      targetView: 'purchases'
-    });
-  }
-
-  // Critical stock general
   if (criticalStockItems.length > 0) {
     alertsList.push({
       id: 'critical_stock',
-      type: 'stock',
-      title: 'Insumos com Estoque Crítico',
-      message: `Estoque esgotado para os itens: ${criticalStockItems.map(m => m.name).slice(0, 2).join(', ')}.`,
-      priority: 'high',
-      icon: <Package className="text-rose-600" size={15} />,
-      bgColor: 'bg-rose-50/80',
-      borderColor: 'border-rose-150',
-      textColor: 'text-rose-900',
-      actionText: 'Ver Insumos Zerados',
-      targetView: 'inventory',
-      targetParams: { status: 'out_of_stock' }
+      title: 'Insumos Zerados',
+      message: `${criticalStockItems.length} item(ns) sem saldo: ${criticalStockItems
+        .map((m) => m.name)
+        .slice(0, 2)
+        .join(', ')}.`,
+      priority: 'Alta',
+      icon: <Package className="text-rose-600 dark:text-rose-400" size={14} />,
+      accentText: 'text-rose-600 dark:text-rose-400',
+      actionText: 'Comprar Insumos',
+      targetView: 'purchases',
     });
   }
 
-  // Low stock
   if (lowStockItems.length > 0) {
     alertsList.push({
       id: 'low_stock',
-      type: 'stock',
-      title: 'Insumos Abaixo do Mínimo',
-      message: `${lowStockItems.length} insumo(s) abaixo da quantidade mínima de segurança: ${lowStockItems.map(m => m.name).slice(0, 3).join(', ')}.`,
-      priority: 'medium',
-      icon: <Package className="text-amber-600" size={15} />,
-      bgColor: 'bg-amber-50/50',
-      borderColor: 'border-amber-150',
-      textColor: 'text-amber-900',
-      actionText: 'Ver Insumos Abaixo do Mínimo',
+      title: 'Estoque Abaixo do Mínimo',
+      message: `${lowStockItems.length} insumo(s) abaixo da segurança: ${lowStockItems
+        .map((m) => m.name)
+        .slice(0, 2)
+        .join(', ')}.`,
+      priority: 'Média',
+      icon: <Package className="text-amber-600 dark:text-amber-400" size={14} />,
+      accentText: 'text-amber-700 dark:text-amber-400',
+      actionText: 'Ver Estoque',
       targetView: 'inventory',
-      targetParams: { status: 'low_stock' }
+      targetParams: { status: 'low_stock' },
     });
   }
 
-  // Reserved stock exhausted (Physical stock exists, but 100% committed to quotes/orders)
   if (reservedExhaustedItems.length > 0) {
     alertsList.push({
       id: 'reserved_exhausted',
-      type: 'stock',
-      title: 'Saldo Livre Comprometido por Reservas',
-      message: `${reservedExhaustedItems.length} insumo(s) possuem estoque físico, mas saldo disponível está zerado devido a reservas (${reservedExhaustedItems.map(m => m.name).slice(0, 2).join(', ')}).`,
-      priority: 'high',
-      icon: <Package className="text-amber-600" size={15} />,
-      bgColor: 'bg-amber-50/60',
-      borderColor: 'border-amber-200',
-      textColor: 'text-amber-950',
-      actionText: 'Ver Reservas no Estoque',
-      targetView: 'inventory'
+      title: 'Saldo Livre Comprometido',
+      message: `${reservedExhaustedItems.length} insumo(s) 100% comprometidos por reservas.`,
+      priority: 'Alta',
+      icon: <Package className="text-amber-600 dark:text-amber-400" size={14} />,
+      accentText: 'text-amber-700 dark:text-amber-400',
+      actionText: 'Ver Reservas',
+      targetView: 'inventory',
     });
   }
 
-  // Reorder point reached
   if (reorderPointItems.length > 0) {
     alertsList.push({
       id: 'reorder_point',
-      type: 'stock',
-      title: 'Ponto de Reposição Atingido',
-      message: `${reorderPointItems.length} insumo(s) atingiram o ponto de reposição planejado: ${reorderPointItems.map(m => m.name).slice(0, 2).join(', ')}.`,
-      priority: 'medium',
-      icon: <Package className="text-blue-600" size={15} />,
-      bgColor: 'bg-blue-50/50',
-      borderColor: 'border-blue-150',
-      textColor: 'text-blue-900',
-      actionText: 'Comprar Reposição',
-      targetView: 'purchases'
+      title: 'Ponto de Reposição',
+      message: `${reorderPointItems.length} insumo(s) atingiram o ponto de reposição.`,
+      priority: 'Média',
+      icon: <Package className="text-blue-600 dark:text-blue-400" size={14} />,
+      accentText: 'text-blue-700 dark:text-blue-400',
+      actionText: 'Repor',
+      targetView: 'purchases',
     });
   }
 
-  // Pending quotes holding reservations
   if (quotesWithReservations.length > 0) {
     alertsList.push({
       id: 'pending_quotes_res',
-      type: 'commercial',
-      title: 'Orçamentos Retendo Reservas',
-      message: `Há ${quotesWithReservations.length} orçamento(s) em aberto retendo materiais no estoque. Acompanhe a decisão do cliente ou libere as reservas.`,
-      priority: 'low',
-      icon: <FileText className="text-purple-600" size={15} />,
-      bgColor: 'bg-purple-50/40',
-      borderColor: 'border-purple-150',
-      textColor: 'text-purple-950',
-      actionText: 'Gerenciar Orçamentos',
-      targetView: 'quotes'
+      title: 'Orçamentos Retendo Materiais',
+      message: `${quotesWithReservations.length} orçamento(s) em aberto com reserva de estoque.`,
+      priority: 'Baixa',
+      icon: <FileText className="text-indigo-600 dark:text-indigo-400" size={14} />,
+      accentText: 'text-indigo-700 dark:text-indigo-400',
+      actionText: 'Orçamentos',
+      targetView: 'quotes',
     });
   }
 
   return (
-    <div className="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-2xl shadow-xs space-y-4 no-print">
-      <div className="flex items-center gap-2">
-        <AlertTriangle size={18} className="text-amber-600" />
+    <div className="bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 rounded-2xl space-y-4 no-print transition-colors erp-card-hover">
+      <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-white/10 pb-3">
         <div>
-          <h3 className="font-serif font-semibold text-base text-slate-900">Alertas Inteligentes</h3>
-          <p className="text-[11px] text-slate-500">Ações prioritárias e críticas identificadas no sistema</p>
+          <h3 className="font-bold text-base text-slate-900 dark:text-white">
+            Resumo Operacional & Alertas
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Pontos de atenção identificados automaticamente no ERP
+          </p>
         </div>
+        <span className="font-mono tabular-nums text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+          {alertsList.length} aviso{alertsList.length === 1 ? '' : 's'}
+        </span>
       </div>
 
       {alertsList.length === 0 ? (
-        <EmptyState
-          title="Tudo em conformidade"
-          description="Nenhum alerta pendente ou inconformidade em estoque ou produção no momento."
-        />
+        <div className="py-5 flex items-center justify-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 font-medium text-center">
+          <CheckCircle2 size={16} className="shrink-0" />
+          <span>Operação em conformidade — nenhum alerta crítico no momento.</span>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {alertsList.map((alert) => (
             <div
               key={alert.id}
-              className={`p-4 rounded-xl border ${alert.bgColor} ${alert.borderColor} flex flex-col justify-between gap-3 text-xs`}
+              className="p-4 rounded-xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] flex flex-col justify-between gap-3 text-xs erp-card-hover"
             >
               <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  {alert.icon}
-                  <span className={`font-bold ${alert.textColor}`}>{alert.title}</span>
-                  <div className="ml-auto">
-                    <Badge
-                      variant={alert.priority === 'high' ? 'danger' : alert.priority === 'medium' ? 'warning' : 'neutral'}
-                      size="sm"
-                    >
-                      {alert.priority === 'high' ? 'Alta' : alert.priority === 'medium' ? 'Média' : 'Baixa'}
-                    </Badge>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {alert.icon}
+                    <span className="font-semibold text-slate-900 dark:text-white truncate">
+                      {alert.title}
+                    </span>
                   </div>
+                  <span className={`text-[11px] font-semibold shrink-0 ${alert.accentText}`}>
+                    {alert.priority}
+                  </span>
                 </div>
-                <p className="text-slate-600 text-[11.5px] leading-relaxed">
+                <p className="text-slate-600 dark:text-slate-400 text-xs leading-relaxed">
                   {alert.message}
                 </p>
               </div>
 
               <button
+                type="button"
                 onClick={() => onViewChange(alert.targetView, alert.targetParams)}
-                className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-slate-800 hover:text-amber-800 transition-colors cursor-pointer self-start group"
+                className="inline-flex items-center gap-1 min-h-[34px] text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-indigo-400 transition-colors cursor-pointer self-start group"
               >
-                {alert.actionText}
-                <ArrowRight size={11} className="transition-transform group-hover:translate-x-0.5" />
+                <span>{alert.actionText}</span>
+                <ArrowRight size={12} className="transition-transform group-hover:translate-x-0.5" />
               </button>
             </div>
           ))}

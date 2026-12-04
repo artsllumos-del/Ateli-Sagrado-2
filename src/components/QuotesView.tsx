@@ -9,11 +9,13 @@ import {
 import { toast } from './Toast';
 import { Pagination } from './Pagination';
 import { ConfirmDialog, PageHeader, FilterBar, EmptyState, Button, Badge } from './ui';
+import { MotionReveal } from './ui/MotionPrimitives';
 import { useSubscription } from '../hooks/useSubscription';
 import { jsPDF } from 'jspdf';
 import { getPdfThemeColors } from '../utils/theme';
 import { loadLogoBase64 } from '../utils/pdf';
 import { calculateOrderTotals, calculateItemTotal, roundCurrency } from '../utils/finance';
+import { getTodayLocalIso, getCurrentMonthLocalIso, formatDateBR } from '../utils/date';
 
 export const QuotesView: React.FC = () => {
   const { 
@@ -136,8 +138,10 @@ export const QuotesView: React.FC = () => {
 
   // Filter quotes
   const filteredQuotes = activeQuotes.filter(q => {
-    const matchesSearch = q.clientName.toLowerCase().includes(search.toLowerCase()) || 
-                          q.id.toLowerCase().includes(search.toLowerCase());
+    const term = search.toLowerCase();
+    const matchesSearch = q.clientName.toLowerCase().includes(term) ||
+                          (q.quoteNumber || '').toLowerCase().includes(term) ||
+                          q.id.toLowerCase().includes(term);
     const matchesStatus = selectedStatus === 'all' || q.status === selectedStatus;
     return matchesSearch && matchesStatus;
   });
@@ -162,7 +166,8 @@ export const QuotesView: React.FC = () => {
       return;
     }
     const maxQuotes = currentPlan?.limits?.maxQuotesPerMonth ?? 999;
-    if (maxQuotes > 0 && maxQuotes < 999 && quotes.length >= maxQuotes) {
+    const currentMonthQuotes = activeQuotes.filter(q => (q.date || '').startsWith(getCurrentMonthLocalIso())).length;
+    if (maxQuotes > 0 && maxQuotes < 999 && currentMonthQuotes >= maxQuotes) {
       toast.error("Limite Mensal Atingido", `Seu plano permite até ${maxQuotes} orçamentos mensais. Faça upgrade para continuar emitindo.`);
       return;
     }
@@ -263,7 +268,7 @@ export const QuotesView: React.FC = () => {
       shipping: roundCurrency(shipping),
       total,
       status,
-      date: new Date().toISOString().split('T')[0]
+      date: getTodayLocalIso()
     });
 
     toast.success("Orçamento gerado!", `Orçamento para ${client?.name} salvo com sucesso.`);
@@ -442,7 +447,7 @@ export const QuotesView: React.FC = () => {
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(100, 116, 139);
       doc.text(compAddress, marginX, currentY);
-      doc.text(`Emissão: ${q.date}`, 195, currentY, { align: 'right' });
+      doc.text(`Emissão: ${formatDateBR(q.date)}`, 195, currentY, { align: 'right' });
 
       currentY += 10;
 
@@ -603,22 +608,25 @@ export const QuotesView: React.FC = () => {
     }
   };
 
-  const handleShareWhatsApp = (q: Quote) => {
-    // 1. Generate and download PDF instantly for easy manual attachment
-    handleDownloadPdf(q);
-
-    // 2. Format a professional notification text message
-    const client = clients.find(c => c.id === q.clientId);
-    const refCode = `Q-${q.id.substring(6, 11).toUpperCase()}`;
-    const text = `Olá *${q.clientName}*, aqui é do *Ateliê Sagrado*! ✨\n\nGeramos a proposta oficial do seu orçamento *${refCode}* em arquivo PDF de alta definição, que foi baixado automaticamente para o seu dispositivo agora mesmo!\n\n*Resumo da Proposta:*\n` +
+  const getWhatsAppMessage = (q: Quote) => {
+    const refCode = q.quoteNumber || `Q-${q.id.substring(6, 11).toUpperCase()}`;
+    return `Olá *${q.clientName}*, aqui é do *Ateliê Sagrado*! ✨\n\nGeramos a proposta oficial do seu orçamento *${refCode}* em arquivo PDF de alta definição, que foi baixado automaticamente para o seu dispositivo agora mesmo!\n\n*Resumo da Proposta:*\n` +
       `• *Total Geral:* R$ ${q.total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}\n\n` +
       `Estou lhe enviando esta notificação para que você possa anexar e me retornar o arquivo PDF para aprovação ou tirar suas dúvidas! 🙌`;
+  };
 
-    navigator.clipboard.writeText(text);
+  const getWhatsAppUrl = (q: Quote) => {
+    const client = clients.find(c => c.id === q.clientId);
+    const phoneDigits = (client?.whatsapp || client?.phone || '').replace(/\D/g, '');
+    return `https://api.whatsapp.com/send?phone=${phoneDigits}&text=${encodeURIComponent(getWhatsAppMessage(q))}`;
+  };
+
+  const handlePrepareShareWhatsApp = (q: Quote) => {
+    handleDownloadPdf(q);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(getWhatsAppMessage(q)).catch(() => {});
+    }
     toast.success("Mensagem Copiada!", "Texto para o WhatsApp copiado. Anexe o PDF que foi baixado.");
-    
-    const url = `https://api.whatsapp.com/send?phone=${client?.whatsapp || ''}&text=${encodeURIComponent(text)}`;
-    window.open(url, '_blank');
   };
 
   return (
@@ -670,6 +678,7 @@ export const QuotesView: React.FC = () => {
           />
 
           {/* Quotes Container: Mobile Cards (< sm) and Full Table (>= sm) */}
+          <MotionReveal>
           <div className="bg-white border border-slate-150 rounded-2xl shadow-xs overflow-hidden">
             {/* Mobile Cards View (< sm) */}
             <div className="block sm:hidden divide-y divide-slate-100">
@@ -704,7 +713,7 @@ export const QuotesView: React.FC = () => {
                     <div>
                       <h4 className="font-bold text-sm text-slate-900 leading-snug">{q.clientName}</h4>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Emissão: {q.date} • {totalItemsQty} {totalItemsQty === 1 ? 'item' : 'itens'}
+                        Emissão: {formatDateBR(q.date)} • {totalItemsQty} {totalItemsQty === 1 ? 'item' : 'itens'}
                       </p>
                     </div>
 
@@ -716,34 +725,38 @@ export const QuotesView: React.FC = () => {
                     </div>
 
                     {/* Mobile Action Buttons Bar */}
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 gap-1.5 flex-wrap">
+                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 gap-2 flex-wrap">
                       {q.status !== 'converted' && (
                         <button
                           type="button"
                           onClick={() => handleConvertToOrder(q)}
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-1 active:scale-95 cursor-pointer shadow-2xs"
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-2xs"
                         >
-                          <ArrowRight size={12} />
+                          <ArrowRight size={13} />
                           <span>Converter</span>
                         </button>
                       )}
-                      <div className="flex items-center gap-1 ml-auto">
+                      <div className="flex items-center gap-1.5 ml-auto flex-wrap">
                         <button
                           type="button"
                           onClick={() => handleDownloadPdf(q)}
                           title="Baixar PDF"
-                          className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          aria-label="Baixar PDF"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer active:scale-95"
                         >
-                          <Printer size={13} />
+                          <Printer size={14} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleShareWhatsApp(q)}
+                        <a
+                          href={getWhatsAppUrl(q)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => handlePrepareShareWhatsApp(q)}
                           title="Enviar por WhatsApp"
-                          className="p-2 rounded-lg border border-slate-200 text-emerald-600 hover:bg-emerald-50 cursor-pointer"
+                          aria-label="Enviar por WhatsApp"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 text-emerald-600 hover:bg-emerald-50 cursor-pointer active:scale-95"
                         >
-                          <Send size={13} />
-                        </button>
+                          <Send size={14} />
+                        </a>
                         <button
                           type="button"
                           onClick={() => {
@@ -751,25 +764,28 @@ export const QuotesView: React.FC = () => {
                             toast.success("Duplicado!", "Orçamento duplicado com status 'Pendente'.");
                           }}
                           title="Duplicar"
-                          className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          aria-label="Duplicar orçamento"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer active:scale-95"
                         >
-                          <Copy size={13} />
+                          <Copy size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleOpenEdit(q)}
                           title="Editar"
-                          className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          aria-label="Editar orçamento"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer active:scale-95"
                         >
-                          <Edit3 size={13} />
+                          <Edit3 size={14} />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(q.id, q.id.substring(6, 11).toUpperCase())}
                           title="Excluir"
-                          className="p-2 rounded-lg border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          aria-label="Excluir orçamento"
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-xl border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer active:scale-95"
                         >
-                          <Trash2 size={13} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </div>
@@ -811,7 +827,7 @@ export const QuotesView: React.FC = () => {
                       <tr key={q.id} className="hover:bg-slate-50/50 transition-colors">
                         <td className="p-4 font-mono font-bold text-slate-500">Q-{q.id.substring(6, 11).toUpperCase()}</td>
                         <td className="p-4 font-bold text-slate-800">{q.clientName}</td>
-                        <td className="p-4 font-medium text-slate-500">{q.date}</td>
+                        <td className="p-4 font-medium text-slate-500">{formatDateBR(q.date)}</td>
                         <td className="p-4 font-medium text-slate-700">{totalItemsQty} itens</td>
                         <td className="p-4 font-bold font-mono text-slate-900">
                           R$ {q.total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
@@ -855,13 +871,16 @@ export const QuotesView: React.FC = () => {
                             >
                               <Printer size={12} />
                             </button>
-                            <button
-                              onClick={() => handleShareWhatsApp(q)}
+                            <a
+                              href={getWhatsAppUrl(q)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => handlePrepareShareWhatsApp(q)}
                               title="Enviar por WhatsApp"
-                              className="p-1.5 rounded-lg border border-slate-200 text-slate-650 hover:bg-slate-50 hover:text-emerald-500 cursor-pointer transition-all duration-200 active:scale-95"
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-650 hover:bg-slate-50 hover:text-emerald-500 cursor-pointer transition-all duration-200 active:scale-95 inline-flex items-center justify-center"
                             >
                               <Send size={12} />
-                            </button>
+                            </a>
                             <button
                               onClick={() => {
                                 duplicateQuote(q.id);
@@ -908,6 +927,7 @@ export const QuotesView: React.FC = () => {
               </table>
             </div>
           </div>
+          </MotionReveal>
 
           {/* Standardized Pagination */}
           <Pagination
@@ -936,7 +956,7 @@ export const QuotesView: React.FC = () => {
               >
                 <ArrowLeft size={14} /> Voltar para Orçamentos
               </button>
-              <h2 className="font-serif font-bold text-lg text-slate-900 tracking-tight">
+              <h2 className="font-bold text-lg text-slate-900 tracking-tight">
                 {activeScreen === 'add' ? 'Criar Proposta de Orçamento' : 'Editar Proposta de Orçamento'}
               </h2>
               <p className="text-[11px] text-slate-500 mt-1">
@@ -944,11 +964,11 @@ export const QuotesView: React.FC = () => {
               </p>
             </div>
 
-            <div className="flex gap-3">
+            <div className="grid grid-cols-2 sm:flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveScreen('list')}
-                className="px-4 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-500 cursor-pointer transition-all active:scale-95"
+                className="min-h-[38px] px-4 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-500 cursor-pointer transition-all active:scale-95"
               >
                 Cancelar
               </button>
@@ -958,7 +978,7 @@ export const QuotesView: React.FC = () => {
                   const form = document.getElementById('quote-form') as HTMLFormElement;
                   if (form) form.requestSubmit();
                 }}
-                className="px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer transition-all hover:bg-slate-800 shadow-md active:scale-95"
+                className="min-h-[38px] px-5 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer transition-all hover:bg-slate-800 shadow-md active:scale-95"
               >
                 {activeScreen === 'add' ? 'Salvar Orçamento' : 'Salvar Alterações'}
               </button>
@@ -966,7 +986,7 @@ export const QuotesView: React.FC = () => {
           </div>
 
           {/* Form Card */}
-          <div className="bg-white border border-slate-150 rounded-2xl shadow-xs p-6 sm:p-8">
+          <div className="bg-white border border-slate-150 rounded-2xl shadow-xs p-4 sm:p-6 lg:p-8">
             <form id="quote-form" onSubmit={activeScreen === 'add' ? handleSaveAdd : handleSaveEdit} className="space-y-6 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {/* Client selector */}
@@ -998,14 +1018,14 @@ export const QuotesView: React.FC = () => {
                     <option value="analysis">Em Análise Técnica</option>
                     <option value="approved">Aprovado pelo Cliente</option>
                     <option value="rejected">Rejeitado</option>
-                    <option value="converted">Convertido em Pedido (Produção)</option>
+                    <option value="converted" disabled>Convertido em Pedido (Produção)</option>
                   </select>
                 </div>
               </div>
 
               {/* Items Addition Box */}
               <div className="bg-slate-50/50 p-4 rounded-2xl border border-slate-150 space-y-4">
-                <h3 className="font-serif font-bold text-xs text-slate-900 flex items-center gap-1.5">
+                <h3 className="font-bold tracking-tight text-xs text-slate-900 flex items-center gap-1.5">
                   <ShoppingBag size={14} className="text-amber-600" /> Adicionar Peças ao Orçamento
                 </h3>
 
@@ -1039,9 +1059,9 @@ export const QuotesView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleAddItem}
-                      className="flex-1 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-bold shadow-3xs cursor-pointer text-[10px] flex items-center justify-center gap-1.5"
+                      className="flex-1 min-h-[38px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold shadow-3xs cursor-pointer text-[11px] flex items-center justify-center gap-1.5"
                     >
-                      <Plus size={12} /> Adicionar
+                      <Plus size={13} /> Adicionar
                     </button>
                   </div>
                 </div>
@@ -1049,23 +1069,24 @@ export const QuotesView: React.FC = () => {
                 {/* Items List inside Form */}
                 <div className="bg-white border border-slate-150 rounded-xl divide-y divide-slate-100 overflow-hidden">
                   {items.map((item, idx) => (
-                    <div key={idx} className="p-3.5 flex items-center justify-between text-xs hover:bg-slate-50/40 transition-colors">
+                    <div key={idx} className="p-3.5 flex flex-col min-[440px]:flex-row min-[440px]:items-center justify-between gap-2.5 text-xs hover:bg-slate-50/40 transition-colors">
                       <div className="min-w-0 flex-1">
                         <span className="font-bold text-slate-800 block truncate">{item.productName}</span>
                         <span className="text-[10px] text-slate-400 font-medium">
                           R$ {item.unitPrice.toFixed(2)} unit • {item.quantity} unidade(s)
                         </span>
                       </div>
-                      <div className="flex items-center gap-4 shrink-0">
-                        <span className="font-bold font-mono text-slate-900 text-right min-w-20">
+                      <div className="flex items-center justify-between min-[440px]:justify-end gap-3 shrink-0">
+                        <span className="font-bold font-mono tabular-nums text-slate-900 text-right min-w-20">
                           R$ {item.total.toFixed(2)}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(item.productId)}
-                          className="p-1 text-slate-450 hover:text-rose-600 hover:bg-rose-50 rounded transition-all cursor-pointer"
+                          className="w-9 h-9 inline-flex items-center justify-center text-slate-450 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-all cursor-pointer"
+                          aria-label="Remover item"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={14} />
                         </button>
                       </div>
                     </div>
@@ -1125,23 +1146,23 @@ export const QuotesView: React.FC = () => {
                         {validation.missingMaterials.map((mat, i) => {
                           const missingQty = Number((mat.required - mat.available).toFixed(2));
                           return (
-                            <div key={i} className="py-2.5 flex items-center justify-between gap-4 text-xs first:pt-0 last:pb-0">
+                            <div key={i} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs first:pt-0 last:pb-0">
                               <div className="min-w-0 flex-1">
                                 <span className="font-bold text-slate-800 block truncate">{mat.name}</span>
                                 <span className="text-[10px] text-slate-400 font-mono">Unidade: {mat.unit}</span>
                               </div>
-                              <div className="text-right flex items-center gap-4">
+                              <div className="sm:text-right flex items-center justify-between sm:justify-end gap-3 sm:gap-4 flex-wrap">
                                 <div className="text-[11px]">
                                   <span className="text-slate-400 block font-medium">Necessário</span>
-                                  <span className="font-semibold text-slate-700">{mat.required}</span>
+                                  <span className="font-semibold text-slate-700 font-mono tabular-nums">{mat.required}</span>
                                 </div>
                                 <div className="text-[11px]">
                                   <span className="text-slate-400 block font-medium">Disponível</span>
-                                  <span className="font-semibold text-slate-700">{mat.available}</span>
+                                  <span className="font-semibold text-slate-700 font-mono tabular-nums">{mat.available}</span>
                                 </div>
-                                <div className="text-[11px] bg-rose-50 px-2 py-1 rounded-md text-rose-700 font-bold border border-rose-100">
+                                <div className="text-[11px] bg-rose-50 px-2.5 py-1 rounded-md text-rose-700 font-bold border border-rose-100">
                                   <span className="text-[9px] text-rose-600 block leading-none font-medium font-sans">Falta</span>
-                                  <span className="leading-normal font-mono">{missingQty}</span>
+                                  <span className="leading-normal font-mono tabular-nums">{missingQty}</span>
                                 </div>
                               </div>
                             </div>
@@ -1168,25 +1189,25 @@ export const QuotesView: React.FC = () => {
                     Subtotal: R$ {subtotal.toFixed(2)} | Desconto: - R$ {discount.toFixed(2)} | Frete: + R$ {shipping.toFixed(2)}
                   </p>
                 </div>
-                <div className="text-right shrink-0">
-                  <strong className="text-lg font-serif font-black text-amber-600 font-mono">
+                <div className="text-left sm:text-right shrink-0">
+                  <strong className="text-lg font-black text-amber-600 font-mono tabular-nums">
                     R$ {total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                   </strong>
                 </div>
               </div>
 
               {/* Footer Buttons */}
-              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+              <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setActiveScreen('list')}
-                  className="px-5 py-2.5 border border-slate-200 hover:bg-slate-100 rounded-xl font-bold text-slate-500 cursor-pointer transition-all active:scale-95"
+                  className="min-h-[42px] px-5 py-2.5 border border-slate-200 hover:bg-slate-100 rounded-xl font-bold text-slate-500 cursor-pointer transition-all active:scale-95 text-center"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 transition-all active:scale-95 shadow-md flex items-center gap-1.5"
+                  className="min-h-[42px] px-6 py-2.5 bg-slate-900 text-white rounded-xl font-bold hover:bg-slate-800 transition-all active:scale-95 shadow-md flex items-center justify-center gap-1.5"
                 >
                   <Check size={14} />
                   {activeScreen === 'add' ? 'Adicionar Proposta' : 'Gravar Alterações'}
@@ -1223,7 +1244,7 @@ export const QuotesView: React.FC = () => {
               <AlertTriangle size={22} />
             </div>
             <div>
-              <h3 className="font-serif font-bold text-base text-slate-900 leading-tight">Insumos Insuficientes</h3>
+              <h3 className="font-bold tracking-tight text-base text-slate-900 leading-tight">Insumos Insuficientes</h3>
               <span className="text-[10px] text-amber-600 font-semibold tracking-wider uppercase font-mono">
                 Bloqueio de Segurança — Estoque Inteligente
               </span>
@@ -1244,23 +1265,23 @@ export const QuotesView: React.FC = () => {
                 {conversionError.missingMaterials.map((mat, i) => {
                   const missingQty = Number((mat.required - mat.available).toFixed(2));
                   return (
-                    <div key={i} className="py-2.5 flex items-center justify-between gap-4 text-xs first:pt-0 last:pb-0">
+                    <div key={i} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs first:pt-0 last:pb-0">
                       <div className="min-w-0 flex-1">
                         <span className="font-bold text-slate-800 block truncate">{mat.name}</span>
                         <span className="text-[10px] text-slate-400 font-mono">Unidade: {mat.unit}</span>
                       </div>
-                      <div className="text-right flex items-center gap-4">
+                      <div className="sm:text-right flex items-center justify-between sm:justify-end gap-3 sm:gap-4 flex-wrap">
                         <div className="text-[11px]">
                           <span className="text-slate-400 block">Necessário</span>
-                          <span className="font-semibold text-slate-700">{mat.required}</span>
+                          <span className="font-semibold text-slate-700 font-mono tabular-nums">{mat.required}</span>
                         </div>
                         <div className="text-[11px]">
                           <span className="text-slate-400 block">Disponível</span>
-                          <span className="font-semibold text-slate-700">{mat.available}</span>
+                          <span className="font-semibold text-slate-700 font-mono tabular-nums">{mat.available}</span>
                         </div>
-                        <div className="text-[11px] bg-amber-50 px-2 py-1 rounded-md text-amber-700 font-bold border border-amber-100/60">
+                        <div className="text-[11px] bg-amber-50 px-2.5 py-1 rounded-md text-amber-700 font-bold border border-amber-100/60">
                           <span className="text-[9px] text-amber-600 block leading-none font-medium">Faltam</span>
-                          <span className="leading-normal">{missingQty}</span>
+                          <span className="leading-normal font-mono tabular-nums">{missingQty}</span>
                         </div>
                       </div>
                     </div>

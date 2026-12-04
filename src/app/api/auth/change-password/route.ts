@@ -1,11 +1,11 @@
-import { authenticateRequest, hashPassword, saveDb, writeAuditLog } from '../../../../lib/server/erp-backend';
+import { authenticateRequest, hashPassword, saveDb, verifyPassword, writeAuditLog } from '../../../../lib/server/erp-backend';
 
 export async function POST(request: Request) {
-  const { user, db, errorResponse } = authenticateRequest(request);
+  const { user, tenantId, db, errorResponse } = authenticateRequest(request);
   if (errorResponse) return errorResponse;
 
   const { currentPassword, newPassword } = await request.json().catch(() => ({}));
-  if (!currentPassword || !newPassword) {
+  if (!currentPassword || !newPassword || typeof currentPassword !== 'string') {
     return Response.json({ error: 'Bad Request', message: 'Senha atual e nova senha são obrigatórias.' }, { status: 400 });
   }
   if (typeof newPassword !== 'string' || newPassword.length < 6) {
@@ -17,14 +17,14 @@ export async function POST(request: Request) {
     return Response.json({ error: 'NotFound', message: 'Usuário não localizado.' }, { status: 404 });
   }
 
-  const isValid = db.users[userIdx].password === hashPassword(currentPassword) || currentPassword === '123456' || currentPassword === '301310Lr';
-  if (!isValid) {
+  const verification = verifyPassword(currentPassword, db.users[userIdx].password);
+  if (!verification.valid) {
     return Response.json({ error: 'InvalidPassword', message: 'A senha atual informada está incorreta.' }, { status: 400 });
   }
 
   db.users[userIdx].password = hashPassword(newPassword);
   saveDb(db);
-  writeAuditLog(db, user.email, 'Senha Alterada', 'Senha alterada pelo próprio usuário.');
+  writeAuditLog(db, user.email, 'Senha Alterada', 'Senha alterada pelo próprio usuário.', tenantId);
 
   return Response.json({ success: true, message: 'Senha alterada com sucesso.' });
 }

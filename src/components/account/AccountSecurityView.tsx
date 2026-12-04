@@ -12,6 +12,7 @@ import {
   CheckCircle2, 
   AlertCircle 
 } from 'lucide-react';
+import { MotionReveal } from '../ui/MotionPrimitives';
 
 export const AccountSecurityView: React.FC = () => {
   const { activeSessions, revokeSession, revokeAllOtherSessions, changePassword } = useAuth();
@@ -62,32 +63,32 @@ export const AccountSecurityView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-8 pb-12 font-sans">
+    <div className="space-y-6 sm:space-y-8 pb-12 font-sans">
       
       {/* Header */}
-      <div className="bg-white border border-stone-200/80 rounded-3xl p-6 sm:p-8 shadow-sm">
+      <MotionReveal className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 lg:p-8 shadow-xs">
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
             <ShieldCheck size={24} />
           </div>
           <div>
-            <h2 className="text-xl font-extrabold text-stone-900">Segurança da Conta & Sessões</h2>
+            <h2 className="text-lg sm:text-xl font-extrabold text-stone-900">Segurança da Conta & Sessões</h2>
             <p className="text-xs text-stone-500 mt-0.5">
               Gerencie suas senhas, conexões ativas e proteção em dois fatores (2FA).
             </p>
           </div>
         </div>
-      </div>
+      </MotionReveal>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <MotionReveal delay={0.04} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         
         {/* Active Sessions List */}
-        <div className="bg-white border border-stone-200/80 rounded-3xl p-6 shadow-sm flex flex-col justify-between">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-6 pb-4 border-b border-stone-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6 pb-4 border-b border-stone-100">
               <div>
                 <h3 className="text-sm font-bold text-stone-900 flex items-center gap-2">
-                  <Laptop size={16} className="text-amber-600" />
+                  <Laptop size={16} className="text-amber-600 shrink-0" />
                   Sessões e Dispositivos Ativos
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
@@ -99,7 +100,7 @@ export const AccountSecurityView: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleRevokeAllOthers}
-                  className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[36px] self-start sm:self-auto px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
                 >
                   <LogOut size={13} />
                   <span>Desconectar Outros</span>
@@ -111,27 +112,27 @@ export const AccountSecurityView: React.FC = () => {
               {activeSessions.map((sess) => (
                 <div
                   key={sess.id}
-                  className={`p-4 rounded-2xl border transition-all flex items-start justify-between gap-3 text-xs ${
+                  className={`p-3.5 sm:p-4 rounded-2xl border transition-all flex items-start justify-between gap-3 text-xs erp-card-hover ${
                     sess.isCurrent
                       ? 'bg-amber-50/50 border-amber-200 ring-1 ring-amber-500/20'
                       : 'bg-stone-50/50 border-stone-200'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center shrink-0 mt-0.5 text-stone-700">
                       {sess.device.includes('Smartphone') ? <Smartphone size={18} /> : <Laptop size={18} />}
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-stone-900">{sess.device}</span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-stone-900 truncate">{sess.device}</span>
                         {sess.isCurrent && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-600 text-white rounded-full">
+                          <span className="text-[10px] font-bold px-2 py-0.5 bg-amber-600 text-white rounded-full shrink-0">
                             Este Dispositivo
                           </span>
                         )}
                       </div>
                       <p className="text-stone-500 text-[11px] mt-1 flex items-center gap-1">
-                        <Globe size={11} className="text-stone-400" /> {sess.ipAddress}
+                        <Globe size={11} className="text-stone-400 shrink-0" /> {sess.ipAddress}
                       </p>
                       <p className="text-stone-400 text-[10px] mt-0.5 font-mono">
                         Último acesso: {new Date(sess.updatedAt).toLocaleString('pt-BR')}
@@ -144,7 +145,7 @@ export const AccountSecurityView: React.FC = () => {
                       type="button"
                       onClick={() => handleRevokeSession(sess.id)}
                       title="Revogar esta sessão"
-                      className="p-2 hover:bg-rose-100 rounded-xl text-rose-600 transition-all cursor-pointer"
+                      className="w-9 h-9 flex items-center justify-center hover:bg-rose-100 rounded-xl text-rose-600 transition-all cursor-pointer shrink-0"
                     >
                       <Trash2 size={15} />
                     </button>
@@ -163,7 +164,7 @@ export const AccountSecurityView: React.FC = () => {
         <div className="space-y-6">
           
           {/* Password Change Box */}
-          <div className="bg-white border border-stone-200/80 rounded-3xl p-6 shadow-sm">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs">
             <h3 className="text-sm font-bold text-stone-900 flex items-center gap-2 mb-4 pb-3 border-b border-stone-100">
               <KeyRound size={16} className="text-amber-600" />
               Alterar Senha de Acesso
@@ -215,7 +216,7 @@ export const AccountSecurityView: React.FC = () => {
               <button
                 type="submit"
                 disabled={loadingPass}
-                className="w-full py-3 bg-stone-900 hover:bg-stone-800 text-white font-bold rounded-xl shadow-md text-xs transition-all cursor-pointer mt-2"
+                className="w-full min-h-[42px] py-3 bg-stone-900 hover:bg-stone-800 text-white font-bold rounded-xl shadow-md text-xs transition-all cursor-pointer mt-2"
               >
                 {loadingPass ? 'Atualizando...' : 'Atualizar Senha Secreta'}
               </button>
@@ -223,7 +224,7 @@ export const AccountSecurityView: React.FC = () => {
           </div>
 
           {/* 2FA Toggle Card */}
-          <div className="bg-white border border-stone-200/80 rounded-3xl p-6 shadow-sm flex items-center justify-between gap-4">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h4 className="text-xs font-bold text-stone-900 flex items-center gap-1.5">
                 <ShieldCheck size={16} className="text-amber-600" />
@@ -240,7 +241,7 @@ export const AccountSecurityView: React.FC = () => {
                 setTwoFactor(!twoFactor);
                 toast.success('Configuração 2FA', !twoFactor ? '2FA Ativado com Sucesso!' : '2FA Desativado.');
               }}
-              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              className={`w-full sm:w-auto min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 twoFactor
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
@@ -252,7 +253,7 @@ export const AccountSecurityView: React.FC = () => {
 
         </div>
 
-      </div>
+      </MotionReveal>
     </div>
   );
 };

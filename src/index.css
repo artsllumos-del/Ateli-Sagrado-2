@@ -1,11 +1,12 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Geist", "Inter", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
-  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Plus Jakarta Sans", "Helvetica Neue", "Helvetica", "Arial", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --font-serif: "Playfair Display", "Georgia", serif;
-  --font-display: "Playfair Display", "Georgia", serif;
+  --font-display: "Plus Jakarta Sans", "Playfair Display", sans-serif;
   --font-script: "Pinyon Script", "Great Vibes", cursive;
 
   /* Design System Palette */
@@ -123,23 +124,29 @@
 }
 
 @layer base {
+  html, body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   body {
     @apply bg-bg-app text-ink-900 font-sans transition-colors duration-200 antialiased;
     -webkit-tap-highlight-color: transparent;
     overscroll-behavior-y: contain;
-    background-image: radial-gradient(at 0% 0%, rgba(212, 160, 57, 0.04) 0px, transparent 50%),
-                      radial-gradient(at 100% 100%, rgba(181, 86, 61, 0.03) 0px, transparent 50%),
-                      radial-gradient(at 100% 0%, rgba(212, 160, 57, 0.03) 0px, transparent 50%);
+    background-image:
+      radial-gradient(at 0% 0%, rgba(212, 160, 57, 0.055) 0px, transparent 52%),
+      radial-gradient(at 100% 0%, rgba(212, 160, 57, 0.035) 0px, transparent 48%),
+      radial-gradient(at 100% 100%, rgba(181, 86, 61, 0.035) 0px, transparent 52%);
   }
 
-  /* Inputs baseline: subtle elegant borders without heavy !important */
+  /* Inputs baseline: subtle elegant borders & >= 40px comfortable touch height on mobile */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
   select,
   textarea {
     border: 1px solid rgba(42, 36, 32, 0.08);
     background-color: #FFFFFF;
     box-shadow: 0 1px 2px rgba(42, 36, 32, 0.03);
-    @apply rounded-xl px-3 py-2 text-xs sm:text-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500;
+    @apply rounded-xl px-3 py-2 text-sm sm:text-xs md:text-sm transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500;
   }
   
   input:focus, select:focus, textarea:focus {
@@ -180,7 +187,7 @@
   animation: slideInUp 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Standardized microinteraction duration & easing utilities (Section 6) */
+/* Standardized microinteraction duration & easing utilities */
 .transition-instant {
   transition-duration: 120ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
@@ -230,17 +237,23 @@
 
 .card-luxury {
   background: var(--bg-card-soft);
-  border: 1px solid rgba(42, 36, 32, 0.04);
+  border: 1px solid rgba(42, 36, 32, 0.05);
   border-radius: 16px;
   box-shadow: var(--shadow-card);
-  transition: transform 200ms ease, box-shadow 200ms ease;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 200ms ease;
   position: relative;
   overflow: hidden;
 }
 
-.card-luxury:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card-hover);
+@media (hover: hover) and (pointer: fine) {
+  .card-luxury:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-card-hover);
+  }
+}
+
+.card-luxury:active {
+  transform: scale(0.992);
 }
 
 .btn-primary {
@@ -248,19 +261,21 @@
   color: #FFFFFF;
   border-radius: 10px;
   padding: 10px 18px;
-  font-family: 'Geist', 'Inter', sans-serif;
-  font-weight: 500;
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-weight: 600;
   box-shadow: 0 2px 8px rgba(180, 130, 60, 0.2);
   transition: transform 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
-.btn-primary:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 14px rgba(180, 130, 60, 0.3);
+@media (hover: hover) and (pointer: fine) {
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 14px rgba(180, 130, 60, 0.3);
+  }
 }
 
 .btn-primary:active {
-  transform: translateY(0);
+  transform: scale(0.98);
 }
 
 @media print {
@@ -325,7 +340,6 @@
    DESIGN SYSTEM UTILITIES & VISUAL CONSISTENCY
    ---------------------------------------------------- */
 
-/* Card and Surface Base */
 .erp-card {
   background-color: #FFFFFF;
   border: 1px solid rgba(42, 36, 32, 0.07);
@@ -334,12 +348,19 @@
 }
 
 .erp-card-hover {
-  transition: box-shadow 150ms ease, border-color 150ms ease;
+  transition: box-shadow 180ms ease, border-color 180ms ease, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.erp-card-hover:hover {
-  border-color: rgba(42, 36, 32, 0.12);
-  box-shadow: 0 4px 20px rgba(42, 36, 32, 0.04), 0 1px 4px rgba(42, 36, 32, 0.02);
+@media (hover: hover) and (pointer: fine) {
+  .erp-card-hover:hover {
+    border-color: rgba(42, 36, 32, 0.12);
+    box-shadow: 0 6px 22px rgba(42, 36, 32, 0.05), 0 1px 4px rgba(42, 36, 32, 0.02);
+    transform: translateY(-1px);
+  }
+}
+
+.erp-card-hover:active {
+  transform: scale(0.992);
 }
 
 /* Sidebar & Header subtle boundaries */
@@ -380,13 +401,13 @@ header {
 }
 
 /* =========================================================
-   DESIGN SYSTEM UTILITY CLASSES (FROM DESIGN SYSTEM REFERENCE)
+   CONTEMPORARY MOTION, GLASSMORPHISM & LUMINOUS UTILITIES
    ========================================================= */
 
-/* 1. Flashlight Spotlight Effect */
+/* 1. Flashlight Spotlight Effect (hover-pointer guarded for mobile safety) */
 .flashlight-card {
   position: relative;
-  background: rgba(13, 17, 26, 0.75);
+  background: rgba(13, 17, 26, 0.8);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 1.25rem;
   overflow: hidden;
@@ -395,7 +416,9 @@ header {
 
 html:not(.dark) .flashlight-card,
 body:not(.dark) .flashlight-card {
-  background: #FFFFFF;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(42, 36, 32, 0.08);
   box-shadow: 0 1px 3px rgba(42, 36, 32, 0.03), 0 4px 14px rgba(42, 36, 32, 0.02);
 }
@@ -407,17 +430,13 @@ body:not(.dark) .flashlight-card {
   border-radius: inherit;
   background: radial-gradient(
     600px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(212, 160, 57, 0.12),
+    rgba(212, 160, 57, 0.11),
     transparent 45%
   );
   opacity: 0;
   transition: opacity 0.4s ease;
   pointer-events: none;
   z-index: 2;
-}
-
-.flashlight-card:hover::before {
-  opacity: 1;
 }
 
 .flashlight-border {
@@ -427,7 +446,7 @@ body:not(.dark) .flashlight-card {
   padding: 1.5px;
   background: radial-gradient(
     450px circle at var(--mouse-x, 50%) var(--mouse-y, 50%),
-    rgba(212, 160, 57, 0.75),
+    rgba(212, 160, 57, 0.65),
     transparent 40%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -439,8 +458,13 @@ body:not(.dark) .flashlight-card {
   z-index: 3;
 }
 
-.flashlight-card:hover .flashlight-border {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .flashlight-card:hover::before {
+    opacity: 1;
+  }
+  .flashlight-card:hover .flashlight-border {
+    opacity: 1;
+  }
 }
 
 /* 2. Border Beam Button */
@@ -472,14 +496,16 @@ body:not(.dark) .flashlight-card {
     rgba(212, 160, 57, 1) 90deg,
     transparent 140deg
   );
-  animation: rotate-beam 3s linear infinite;
+  animation: rotate-beam 3.4s linear infinite;
   opacity: 0;
   transition: opacity 0.3s ease;
   z-index: 1;
 }
 
-.btn-beam-container:hover .beam-border {
-  opacity: 1;
+@media (hover: hover) and (pointer: fine) {
+  .btn-beam-container:hover .beam-border {
+    opacity: 1;
+  }
 }
 
 .btn-beam {
@@ -490,7 +516,107 @@ body:not(.dark) .flashlight-card {
   height: 100%;
 }
 
-/* 3. Floating Natural Badges */
+/* 3. Slow Organic Ambient Animations (Compositor-safe transform/opacity) */
+@keyframes ambientDrift {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(14px, -10px, 0) scale(1.06);
+    opacity: 0.7;
+  }
+}
+
+@keyframes glowBreathe {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes shimmerSweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-ambient-drift {
+  animation: ambientDrift 16s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-ambient-drift-reverse {
+  animation: ambientDrift 20s ease-in-out infinite reverse;
+  will-change: transform, opacity;
+}
+
+.animate-glow-breathe {
+  animation: glowBreathe 8s ease-in-out infinite;
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  animation: shimmerSweep 1.8s ease-in-out infinite;
+}
+
+/* 4. Multi-Layer Gradients & Luminous Neon/Glow Accents */
+.bg-mesh-atelier {
+  background-image:
+    radial-gradient(640px circle at 8% -10%, rgba(212, 160, 57, 0.10), transparent 55%),
+    radial-gradient(520px circle at 96% 8%, rgba(132, 204, 22, 0.065), transparent 55%),
+    radial-gradient(480px circle at 50% 105%, rgba(181, 86, 61, 0.055), transparent 55%);
+}
+
+.bg-obsidian-mesh {
+  background-color: #11161D;
+  background-image:
+    radial-gradient(280px circle at 88% 12%, rgba(132, 204, 22, 0.18), transparent 65%),
+    radial-gradient(220px circle at 10% 90%, rgba(212, 160, 57, 0.12), transparent 65%),
+    linear-gradient(145deg, #151C25 0%, #0D1117 65%, #11161D 100%);
+}
+
+.bg-horizon-warm {
+  background: linear-gradient(135deg, rgba(255, 249, 237, 0.96) 0%, rgba(252, 242, 224, 0.88) 45%, rgba(246, 241, 255, 0.72) 100%);
+}
+
+.glow-gold {
+  box-shadow: 0 0 0 1px rgba(212, 160, 57, 0.22), 0 8px 24px -6px rgba(212, 160, 57, 0.25);
+}
+
+.glow-lime {
+  box-shadow: 0 0 0 1px rgba(132, 204, 22, 0.3), 0 8px 24px -6px rgba(132, 204, 22, 0.26);
+}
+
+.glow-emerald {
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.24), 0 8px 24px -6px rgba(16, 185, 129, 0.22);
+}
+
+.glow-indigo {
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.24), 0 8px 24px -6px rgba(99, 102, 241, 0.24);
+}
+
+/* 5. Floating Natural Badges */
 @keyframes lz2Float {
   0%, 100% {
     transform: translateY(0px) rotate(var(--r, 0deg));
@@ -505,17 +631,20 @@ body:not(.dark) .flashlight-card {
   will-change: transform;
 }
 
-/* 4. Halo Glow Button */
+/* 6. Halo Glow Button */
 .lz-halo {
   box-shadow: 0 0 0 0 rgba(212, 160, 57, 0.4);
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.lz-halo:hover {
-  box-shadow: 0 0 30px 8px rgba(212, 160, 57, 0.45);
-  transform: translateY(-2px);
+
+@media (hover: hover) and (pointer: fine) {
+  .lz-halo:hover {
+    box-shadow: 0 0 30px 8px rgba(212, 160, 57, 0.45);
+    transform: translateY(-2px);
+  }
 }
 
-/* 5. Infinite Proof Marquee */
+/* 7. Infinite Proof Marquee */
 @keyframes lz2Marquee {
   0% { transform: translateX(0); }
   100% { transform: translateX(-50%); }
@@ -527,8 +656,10 @@ body:not(.dark) .flashlight-card {
   animation: lz2Marquee 42s linear infinite;
 }
 
-.lz2-proof-scroll:hover {
-  animation-play-state: paused;
+@media (hover: hover) and (pointer: fine) {
+  .lz2-proof-scroll:hover {
+    animation-play-state: paused;
+  }
 }
 
 .lz2-proof-row {
@@ -543,7 +674,7 @@ body:not(.dark) .flashlight-card {
   -webkit-mask-image: linear-gradient(to right, transparent, black 10%, black 90%, transparent);
 }
 
-/* 6. Beautiful Shadow */
+/* 8. Beautiful Shadow & Glassmorphism Panels */
 .beautiful-shadow {
   box-shadow: 0px 0px 0px 1px rgba(0,0,0,0.06),
               0px 1px 1px -0.5px rgba(0,0,0,0.06),
@@ -553,7 +684,31 @@ body:not(.dark) .flashlight-card {
               0px 24px 24px -12px rgba(0,0,0,0.06);
 }
 
-/* 7. Tree-line Hierarchy Navigation */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(42, 36, 32, 0.08);
+  box-shadow: 0 1px 3px rgba(42, 36, 32, 0.02), 0 8px 24px rgba(42, 36, 32, 0.03);
+}
+
+.glass-obsidian {
+  background: rgba(17, 22, 29, 0.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 12px 32px rgba(7, 9, 14, 0.24);
+}
+
+.glass-nav {
+  background: rgba(255, 253, 249, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(42, 36, 32, 0.08);
+  box-shadow: 0 8px 28px rgba(42, 36, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* 9. Tree-line Hierarchy Navigation */
 .tree-line {
   position: absolute;
   left: 0;
@@ -573,7 +728,7 @@ body:not(.dark) .flashlight-card {
   border-left: 1.5px solid rgba(212, 160, 57, 0.35);
 }
 
-/* 8. Background Grid Pattern & Glow Points */
+/* 10. Background Grid Pattern & Glow Points */
 .bg-grid {
   background-size: 38px 38px;
   background-image: 
@@ -597,28 +752,8 @@ body:not(.dark) .glow-point {
   background: radial-gradient(circle, rgba(212, 160, 57, 0.08) 0%, rgba(212, 160, 57, 0) 70%);
 }
 
-/* 9. Glassmorphism Panels */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(42, 36, 32, 0.08);
-  box-shadow: 0 1px 3px rgba(42, 36, 32, 0.02), 0 6px 16px rgba(42, 36, 32, 0.02);
-}
-
-.glass-nav {
-  background: rgba(255, 253, 249, 0.94);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(42, 36, 32, 0.09);
-  box-shadow: 0 4px 20px rgba(42, 36, 32, 0.05);
-}
-
 .section-divider {
   width: 100%;
   height: 1px;
   background: linear-gradient(to right, transparent, rgba(212, 160, 57, 0.45), transparent);
 }
-
-
-

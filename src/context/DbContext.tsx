@@ -30,7 +30,8 @@ import {
   OnlinePaymentCharge,
   OnlinePaymentConfig
 } from '../types/erp';
-import { roundCurrency, roundQty, safeNumber, calculateWeightedAverageCost, calculateOrderTotals } from '../utils/finance';
+import { roundCurrency, roundQty, safeNumber, calculateWeightedAverageCost } from '../utils/finance';
+import { addDaysLocal, addMonthsClamped, getTodayLocalIso } from '../utils/date';
 import { toast } from '../components/Toast';
 import { safeStorage } from '../utils/storage';
 
@@ -248,619 +249,6 @@ const initialTenants: Tenant[] = [
   }
 ];
 
-const initialClients: Client[] = [
-  // --- ATELIÊ 1: ATELIÊ SAGRADO ---
-  {
-    id: "c1",
-    tenantId: "tenant_atelie_sagrado",
-    type: "PF",
-    name: "Ana Maria de Sousa",
-    cpf: "123.456.789-00",
-    email: "anamaria@gmail.com",
-    phone: "(11) 99111-2222",
-    whatsapp: "(11) 99111-2222",
-    cep: "04012-010",
-    street: "Rua Domingos de Morais",
-    number: "500",
-    complement: "Apto 42",
-    neighborhood: "Vila Mariana",
-    city: "São Paulo",
-    state: "SP",
-    createdAt: "2026-05-10T10:00:00Z"
-  },
-  {
-    id: "c2",
-    tenantId: "tenant_atelie_sagrado",
-    type: "PJ",
-    name: "Paróquia Nossa Senhora da Paz",
-    nomeFantasia: "Paróquia NS Paz",
-    cnpj: "98.765.432/0001-11",
-    responsavel: "Padre Julio Lancellotti",
-    email: "contato@nspaz.org.br",
-    phone: "(11) 3211-4400",
-    whatsapp: "(11) 98222-3333",
-    cep: "01519-000",
-    street: "Rua do Glicério",
-    number: "225",
-    neighborhood: "Liberdade",
-    city: "São Paulo",
-    state: "SP",
-    createdAt: "2026-05-15T14:30:00Z"
-  },
-  {
-    id: "c3",
-    tenantId: "tenant_atelie_sagrado",
-    type: "PF",
-    name: "Carlos Eduardo Santos",
-    cpf: "987.654.321-11",
-    email: "carlosedu@hotmail.com",
-    phone: "(11) 97100-5050",
-    whatsapp: "(11) 97100-5050",
-    cep: "04530-001",
-    street: "Rua Joaquim Floriano",
-    number: "820",
-    neighborhood: "Itaim Bibi",
-    city: "São Paulo",
-    state: "SP",
-    createdAt: "2026-05-20T11:15:00Z"
-  },
-  // --- ATELIÊ 2: STUDIO LUZ DIVINA ---
-  {
-    id: "c_luz_1",
-    tenantId: "tenant_luz_divina",
-    type: "PJ",
-    name: "Santuário Mãe de Deus - RJ",
-    nomeFantasia: "Santuário Mãe de Deus",
-    cnpj: "23.456.789/0001-99",
-    responsavel: "Monsenhor Roberto",
-    email: "contato@santuariomaededeus.org.br",
-    phone: "(21) 3344-5566",
-    whatsapp: "(21) 99888-4433",
-    cep: "20040-002",
-    street: "Praça XV de Novembro",
-    number: "34",
-    neighborhood: "Centro",
-    city: "Rio de Janeiro",
-    state: "RJ",
-    createdAt: "2026-05-12T09:00:00Z"
-  },
-  {
-    id: "c_luz_2",
-    tenantId: "tenant_luz_divina",
-    type: "PF",
-    name: "Roberto Gonçalves Ribeiro",
-    cpf: "456.789.012-34",
-    email: "roberto.goncalves@uol.com.br",
-    phone: "(21) 98765-1122",
-    whatsapp: "(21) 98765-1122",
-    cep: "22020-001",
-    street: "Avenida Atlântica",
-    number: "1702",
-    neighborhood: "Copacabana",
-    city: "Rio de Janeiro",
-    state: "RJ",
-    createdAt: "2026-05-18T16:00:00Z"
-  }
-];
-
-const initialInventory: InventoryItem[] = [
-  // --- ATELIÊ 1: ATELIÊ SAGRADO ---
-  {
-    id: "m1",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Pérola de Água Doce Branca (8mm)",
-    category: "Contas e Pérolas",
-    code: "PER-001",
-    description: "Pérolas naturais cultivadas em água doce, furo passante de 0.8mm.",
-    supplier: "Beads Importadora",
-    unit: "pacote (100 un)",
-    weightG: 120,
-    quantity: 4,
-    minQuantity: 5,
-    unitValue: 45.00,
-    calcMethod: "fixed",
-    notes: "Material de altíssima qualidade para terços de noivas.",
-    status: "active",
-    createdAt: "2026-05-01T09:00:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m2",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Crucifixo Clássico Folheado a Ouro",
-    category: "Metais e Entremeios",
-    code: "CRU-002",
-    description: "Crucifixo decorado com detalhes barrocos, banho de 5 milésimos de ouro.",
-    supplier: "Metais Sacros Ltda",
-    unit: "unidade",
-    weightG: 15,
-    quantity: 12,
-    minQuantity: 15,
-    unitValue: 18.50,
-    calcMethod: "fixed",
-    notes: "Crucifixo para terços grandes e luxuosos.",
-    status: "active",
-    createdAt: "2026-05-01T09:15:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m3",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Entremeio de Nossa Senhora das Graças Ouro Velho",
-    category: "Metais e Entremeios",
-    code: "ENT-012",
-    description: "Entremeio resinado com imagem colorida de NS das Graças, banho ouro velho.",
-    supplier: "Metais Sacros Ltda",
-    unit: "unidade",
-    weightG: 8,
-    quantity: 35,
-    minQuantity: 10,
-    unitValue: 6.20,
-    calcMethod: "fixed",
-    notes: "Muito procurado para terços marianos comuns.",
-    status: "active",
-    createdAt: "2026-05-01T09:20:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1617038260897-41a1f14a8ca0?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m4",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Fio de Alpaca Semi-Rígido (0.8mm)",
-    category: "Fios e Cordões",
-    code: "FIO-003",
-    description: "Fio de alpaca excelente para contra-pino de terços duradouros.",
-    supplier: "Metais e Contas do Vale",
-    unit: "rolo (50m)",
-    weightG: 300,
-    quantity: 1,
-    minQuantity: 3,
-    unitValue: 28.00,
-    calcMethod: "weight",
-    notes: "Fácil de manusear com alicate de bico redondo.",
-    status: "active",
-    createdAt: "2026-05-01T09:30:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m5",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Caixa de Veludo Luxo - Ateliê",
-    category: "Embalagens",
-    code: "EMB-101",
-    description: "Caixa rígida revestida de veludo azul marinho com gravação dourada do logotipo.",
-    supplier: "Cartonagem Imperial",
-    unit: "unidade",
-    weightG: 85,
-    quantity: 25,
-    minQuantity: 8,
-    unitValue: 12.00,
-    calcMethod: "fixed",
-    notes: "Embalagem premium para valorizar o produto final.",
-    status: "active",
-    createdAt: "2026-05-01T10:00:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1522337360788-8b13dee7a37e?q=80&w=300&auto=format&fit=crop"
-  },
-  // --- ATELIÊ 2: STUDIO LUZ DIVINA ---
-  {
-    id: "m_luz_1",
-    tenantId: "tenant_luz_divina",
-    name: "Cristal Lapidado Aurora Boreal (8mm)",
-    category: "Contas e Cristais",
-    code: "CRI-001",
-    description: "Cristais facetados importados com acabamento furta-cor e reflexo luminoso.",
-    supplier: "Cristais & Brilhos RJ",
-    unit: "fio (70 un)",
-    weightG: 95,
-    quantity: 8,
-    minQuantity: 3,
-    unitValue: 32.00,
-    calcMethod: "fixed",
-    notes: "Utilizado nos terços luminosos devocionais.",
-    status: "active",
-    createdAt: "2026-05-02T10:00:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m_luz_2",
-    tenantId: "tenant_luz_divina",
-    name: "Contas de Madeira Nobre Imbuia (10mm)",
-    category: "Madeiras e Sementes",
-    code: "MAD-010",
-    description: "Contas artesanais torneadas em madeira nobre com cera de abelha natural.",
-    supplier: "Madeiras da Serra",
-    unit: "pacote (100 un)",
-    weightG: 140,
-    quantity: 15,
-    minQuantity: 5,
-    unitValue: 24.50,
-    calcMethod: "fixed",
-    notes: "Ideal para decenários rústicos e masculinos.",
-    status: "active",
-    createdAt: "2026-05-02T10:30:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop"
-  },
-  {
-    id: "m_luz_3",
-    tenantId: "tenant_luz_divina",
-    name: "Crucifixo São Bento Prata Velha 6cm",
-    category: "Metais e Entremeios",
-    code: "CRU-SB-03",
-    description: "Crucifixo de São Bento em liga metálica com banho de prata envelhecida e verniz italiano.",
-    supplier: "Metais Carioca",
-    unit: "unidade",
-    weightG: 18,
-    quantity: 20,
-    minQuantity: 6,
-    unitValue: 14.00,
-    calcMethod: "fixed",
-    notes: "Item de alta durabilidade e acabamento fosco.",
-    status: "active",
-    createdAt: "2026-05-02T11:00:00Z",
-    imageUrl: "https://images.unsplash.com/photo-1617038260897-41a1f14a8ca0?q=80&w=300&auto=format&fit=crop"
-  }
-];
-
-const initialProducts: Product[] = [
-  // --- ATELIÊ 1: ATELIÊ SAGRADO ---
-  {
-    id: "p1",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Terço de Noiva Imperial - Pérola de Água Doce",
-    category: "Terços de Noiva",
-    sku: "TER-N-001",
-    description: "Terço de luxo montado à mão com pérolas de água doce naturais de 8mm, crucifixo banhado a ouro barroco e entremeio de Nossa Senhora das Graças resinado. Acompanha caixa de veludo.",
-    image: "https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop",
-    productionTimeMin: 120,
-    finalWeightG: 220,
-    sellingPrice: 420.00,
-    composition: [
-      { materialId: "m1", quantity: 0.6, cost: 27.00 },
-      { materialId: "m2", quantity: 1, cost: 18.50 },
-      { materialId: "m3", quantity: 1, cost: 6.20 },
-      { materialId: "m4", quantity: 0.1, cost: 2.80 },
-      { materialId: "m5", quantity: 1, cost: 12.00 }
-    ],
-    status: "active",
-    createdAt: "2026-05-05T11:00:00Z"
-  },
-  {
-    id: "p2",
-    tenantId: "tenant_atelie_sagrado",
-    name: "Pulseira de Hematita São Bento",
-    category: "Pulseiras",
-    sku: "PUL-SB-002",
-    description: "Pulseira masculina confeccionada com contas de hematita magnética e entremeios da medalha de São Bento em banho ouro velho.",
-    image: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=300&auto=format&fit=crop",
-    productionTimeMin: 30,
-    finalWeightG: 45,
-    sellingPrice: 65.00,
-    composition: [
-      { materialId: "m3", quantity: 2, cost: 12.40 },
-      { materialId: "m4", quantity: 0.02, cost: 0.56 },
-      { materialId: "m5", quantity: 1, cost: 12.00 }
-    ],
-    status: "active",
-    createdAt: "2026-05-06T15:00:00Z"
-  },
-  // --- ATELIÊ 2: STUDIO LUZ DIVINA ---
-  {
-    id: "p_luz_1",
-    tenantId: "tenant_luz_divina",
-    name: "Terço Luminoso de Cristal Aurora Boreal",
-    category: "Terços Especiais",
-    sku: "TER-LUZ-01",
-    description: "Terço devocional em cristais lapidados de 8mm que refratam a luz ambiente, com crucifixo de São Bento em prata velha.",
-    image: "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?q=80&w=300&auto=format&fit=crop",
-    productionTimeMin: 90,
-    finalWeightG: 160,
-    sellingPrice: 280.00,
-    composition: [
-      { materialId: "m_luz_1", quantity: 1, cost: 32.00 },
-      { materialId: "m_luz_3", quantity: 1, cost: 14.00 }
-    ],
-    status: "active",
-    createdAt: "2026-05-08T10:00:00Z"
-  },
-  {
-    id: "p_luz_2",
-    tenantId: "tenant_luz_divina",
-    name: "Decenário de Madeira Nobre Imbuia",
-    category: "Decenários",
-    sku: "DEC-MAD-02",
-    description: "Decenário de bolso produzido com contas de imbuia torneadas à mão e cordão de alta tenacidade.",
-    image: "https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop",
-    productionTimeMin: 20,
-    finalWeightG: 35,
-    sellingPrice: 48.00,
-    composition: [
-      { materialId: "m_luz_2", quantity: 0.1, cost: 2.45 },
-      { materialId: "m_luz_3", quantity: 1, cost: 14.00 }
-    ],
-    status: "active",
-    createdAt: "2026-05-09T14:00:00Z"
-  }
-];
-
-const initialQuotes: Quote[] = [
-  // --- ATELIÊ 1 ---
-  {
-    id: "q1",
-    tenantId: "tenant_atelie_sagrado",
-    clientId: "c2",
-    clientName: "Paróquia Nossa Senhora da Paz",
-    items: [
-      {
-        productId: "p2",
-        productName: "Pulseira de Hematita São Bento",
-        quantity: 15,
-        unitPrice: 55.00,
-        total: 825.00
-      }
-    ],
-    subtotal: 825.00,
-    discount: 50.00,
-    shipping: 25.00,
-    total: 800.00,
-    status: "pending",
-    date: "2026-06-15",
-    createdAt: "2026-06-15T10:00:00Z"
-  },
-  {
-    id: "q2",
-    tenantId: "tenant_atelie_sagrado",
-    clientId: "c1",
-    clientName: "Ana Maria de Sousa",
-    items: [
-      {
-        productId: "p1",
-        productName: "Terço de Noiva Imperial - Pérola de Água Doce",
-        quantity: 1,
-        unitPrice: 420.00,
-        total: 420.00
-      }
-    ],
-    subtotal: 420.00,
-    discount: 20.00,
-    shipping: 0.00,
-    total: 400.00,
-    status: "converted",
-    date: "2026-06-18",
-    createdAt: "2026-06-18T11:20:00Z"
-  },
-  // --- ATELIÊ 2 ---
-  {
-    id: "q_luz_1",
-    tenantId: "tenant_luz_divina",
-    clientId: "c_luz_1",
-    clientName: "Santuário Mãe de Deus - RJ",
-    items: [
-      {
-        productId: "p_luz_1",
-        productName: "Terço Luminoso de Cristal Aurora Boreal",
-        quantity: 5,
-        unitPrice: 260.00,
-        total: 1300.00
-      }
-    ],
-    subtotal: 1300.00,
-    discount: 100.00,
-    shipping: 0.00,
-    total: 1200.00,
-    status: "approved",
-    date: "2026-06-19",
-    createdAt: "2026-06-19T14:00:00Z"
-  }
-];
-
-const initialOrders: Order[] = [
-  // --- ATELIÊ 1 ---
-  {
-    id: "o1",
-    tenantId: "tenant_atelie_sagrado",
-    orderNumber: "PED-2026-0001",
-    clientId: "c1",
-    clientName: "Ana Maria de Sousa",
-    items: [
-      {
-        productId: "p1",
-        productName: "Terço de Noiva Imperial - Pérola de Água Doce",
-        quantity: 1,
-        price: 400.00,
-        total: 400.00
-      }
-    ],
-    totalValue: 400.00,
-    date: "2026-06-18",
-    dueDate: "2026-06-28",
-    status: "production",
-    productionProgress: 40,
-    timeline: [
-      { id: "t1", date: "2026-06-18 11:30", description: "Pedido gerado a partir do orçamento Q-2026-0002", user: "Rosana Santos" },
-      { id: "t2", date: "2026-06-18 11:32", description: "Status alterado de Recebido para Aprovado", user: "Rosana Santos" },
-      { id: "t3", date: "2026-06-20 09:15", description: "Iniciada montagem física das contas", user: "Lucas Silva (Artesão)" }
-    ],
-    createdAt: "2026-06-18T11:30:00Z"
-  },
-  {
-    id: "o2",
-    tenantId: "tenant_atelie_sagrado",
-    orderNumber: "PED-2026-0002",
-    clientId: "c3",
-    clientName: "Carlos Eduardo Santos",
-    items: [
-      {
-        productId: "p2",
-        productName: "Pulseira de Hematita São Bento",
-        quantity: 2,
-        price: 65.00,
-        total: 130.00
-      }
-    ],
-    totalValue: 130.00,
-    date: "2026-06-22",
-    dueDate: "2026-06-26",
-    status: "received",
-    productionProgress: 0,
-    timeline: [
-      { id: "t4", date: "2026-06-22 14:00", description: "Pedido criado via painel ERP", user: "Rosana Santos" }
-    ],
-    createdAt: "2026-06-22T14:00:00Z"
-  },
-  // --- ATELIÊ 2 ---
-  {
-    id: "o_luz_1",
-    tenantId: "tenant_luz_divina",
-    orderNumber: "LUZ-2026-0001",
-    clientId: "c_luz_2",
-    clientName: "Roberto Gonçalves Ribeiro",
-    items: [
-      {
-        productId: "p_luz_1",
-        productName: "Terço Luminoso de Cristal Aurora Boreal",
-        quantity: 1,
-        price: 280.00,
-        total: 280.00
-      }
-    ],
-    totalValue: 280.00,
-    date: "2026-06-21",
-    dueDate: "2026-06-27",
-    status: "production",
-    productionProgress: 50,
-    timeline: [
-      { id: "t_luz_1", date: "2026-06-21 10:00", description: "Pedido aprovado e pago via Pix", user: "Carlos Mendonça" },
-      { id: "t_luz_2", date: "2026-06-21 14:30", description: "Iniciado encadeamento dos cristais lapidados", user: "Mariana Costa (Artesã)" }
-    ],
-    createdAt: "2026-06-21T10:00:00Z"
-  }
-];
-
-const initialProductionTasks: ProductionTask[] = [
-  // --- ATELIÊ 1 ---
-  {
-    id: "pt1",
-    tenantId: "tenant_atelie_sagrado",
-    orderId: "o1",
-    orderNumber: "PED-2026-0001",
-    productId: "p1",
-    productName: "Terço de Noiva Imperial - Pérola de Água Doce",
-    status: "producing",
-    responsible: "Lucas Silva (Artesão)",
-    startDate: "2026-06-20T09:15:00Z",
-    endDate: null,
-    timeSpentMinutes: 50,
-    totalEstimatedMinutes: 120,
-    createdAt: "2026-06-18T11:32:00Z"
-  },
-  {
-    id: "pt2",
-    tenantId: "tenant_atelie_sagrado",
-    orderId: "o2",
-    orderNumber: "PED-2026-0002",
-    productId: "p2",
-    productName: "Pulseira de Hematita São Bento",
-    status: "todo",
-    responsible: "Não Atribuído",
-    startDate: null,
-    endDate: null,
-    timeSpentMinutes: 0,
-    totalEstimatedMinutes: 30,
-    createdAt: "2026-06-22T14:00:00Z"
-  },
-  // --- ATELIÊ 2 ---
-  {
-    id: "pt_luz_1",
-    tenantId: "tenant_luz_divina",
-    orderId: "o_luz_1",
-    orderNumber: "LUZ-2026-0001",
-    productId: "p_luz_1",
-    productName: "Terço Luminoso de Cristal Aurora Boreal",
-    status: "producing",
-    responsible: "Mariana Costa (Artesã)",
-    startDate: "2026-06-21T14:30:00Z",
-    endDate: null,
-    timeSpentMinutes: 45,
-    totalEstimatedMinutes: 90,
-    createdAt: "2026-06-21T10:00:00Z"
-  }
-];
-
-const initialTransactions: FinancialTransaction[] = [
-  // --- ATELIÊ 1 ---
-  {
-    id: "f1",
-    tenantId: "tenant_atelie_sagrado",
-    type: "income",
-    category: "Venda de Produtos",
-    contactName: "Ana Maria de Sousa",
-    value: 400.00,
-    date: "2026-06-18",
-    paymentMethod: "Pix",
-    notes: "Sinal de 100% pago na aprovação do terço",
-    createdAt: "2026-06-18T11:30:00Z"
-  },
-  {
-    id: "f2",
-    tenantId: "tenant_atelie_sagrado",
-    type: "expense",
-    category: "Compra de Matéria-Prima",
-    contactName: "Metais Sacros Ltda",
-    value: 155.00,
-    date: "2026-06-10",
-    paymentMethod: "Boleto Bancário",
-    notes: "Compra de crucifixos folheados",
-    createdAt: "2026-06-10T15:00:00Z"
-  },
-  {
-    id: "f3",
-    tenantId: "tenant_atelie_sagrado",
-    type: "expense",
-    category: "Custos Operacionais",
-    contactName: "Cartonagem Imperial",
-    value: 120.00,
-    date: "2026-06-12",
-    paymentMethod: "Pix",
-    notes: "Lote de 10 caixas rígidas de veludo",
-    createdAt: "2026-06-12T16:30:00Z"
-  },
-  {
-    id: "f4",
-    tenantId: "tenant_atelie_sagrado",
-    type: "income",
-    category: "Venda de Produtos",
-    contactName: "Vários Clientes (Consolidado)",
-    value: 2850.00,
-    date: "2026-05-28",
-    paymentMethod: "Cartão de Crédito",
-    createdAt: "2026-05-28T18:00:00Z"
-  },
-  // --- ATELIÊ 2 ---
-  {
-    id: "f_luz_1",
-    tenantId: "tenant_luz_divina",
-    type: "income",
-    category: "Venda de Produtos",
-    contactName: "Roberto Gonçalves Ribeiro",
-    value: 280.00,
-    date: "2026-06-21",
-    paymentMethod: "Pix",
-    notes: "Pagamento do Terço Luminoso de Cristal",
-    createdAt: "2026-06-21T10:00:00Z"
-  },
-  {
-    id: "f_luz_2",
-    tenantId: "tenant_luz_divina",
-    type: "expense",
-    category: "Compra de Matéria-Prima",
-    contactName: "Cristais & Brilhos RJ",
-    value: 180.00,
-    date: "2026-06-14",
-    paymentMethod: "Pix",
-    notes: "Lote de cristais facetados",
-    createdAt: "2026-06-14T11:00:00Z"
-  }
-];
-
 export const initialAteliers: Atelier[] = [
   // --- ORGANIZAÇÃO 1: ATELIÊ SAGRADO ---
   {
@@ -909,317 +297,6 @@ export const initialAteliers: Atelier[] = [
   }
 ];
 
-const initialUsers: AppUser[] = [
-  // --- ATELIÊ 1: ATELIÊ SAGRADO ---
-  {
-   id: 'user_admin',
-   tenantId: 'tenant_atelie_sagrado', // Vínculo 1:1 exclusivo com a Organização
-   atelierId: 'atl_sagrado_matriz', // Vínculo 1:1 exclusivo com 1 único Ateliê
-   atelierIds: ['atl_sagrado_matriz'],
-   isOwner: true,
-   isAdmin: true,
-   username: 'Admin',
-   name: 'Administrador (Ateliê Sagrado)',
-   email: 'admin@atelie.com',
-   phone: '(11) 98765-4321',
-   password: '301310Lr',
-   role: 'Administrador',
-   roleLabel: 'Administrador Titular',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: true, purchases: true, products: true, pricing: true, clients: true, quotes: true, orders: true, production: true, financial: true, users: true, settings: true
-   }
-  },
-  {
-   id: 'user_rosana',
-   tenantId: 'tenant_atelie_sagrado',
-   atelierId: 'atl_sagrado_matriz',
-   atelierIds: ['atl_sagrado_matriz'],
-   isOwner: false,
-   isAdmin: false,
-   username: 'Rosana',
-   name: 'Rosana Santos',
-   email: 'rosana@atelie.com',
-   phone: '(11) 97123-4567',
-   password: '123456',
-   role: 'Vendedor',
-   roleLabel: 'Vendedora / Comercial',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: false, purchases: false, products: true, pricing: true, clients: true, quotes: true, orders: true, production: false, financial: false, users: false, settings: false
-   }
-  },
-  {
-   id: 'user_lucas',
-   tenantId: 'tenant_atelie_sagrado',
-   atelierId: 'atl_sagrado_matriz',
-   atelierIds: ['atl_sagrado_matriz'],
-   isOwner: false,
-   isAdmin: false,
-   username: 'Lucas',
-   name: 'Lucas Silva',
-   email: 'lucas@atelie.com',
-   phone: '(11) 99876-5432',
-   password: '123456',
-   role: 'Artesão',
-   roleLabel: 'Ourives / Mestre Joalheiro',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: false, purchases: false, products: true, pricing: false, clients: false, quotes: false, orders: true, production: true, financial: false, users: false, settings: false
-   }
-  },
-  {
-   id: 'user_marcos',
-   tenantId: 'tenant_atelie_sagrado',
-   atelierId: 'atl_sagrado_restauro',
-   atelierIds: ['atl_sagrado_restauro'],
-   isOwner: false,
-   isAdmin: false,
-   username: 'Marcos',
-   name: 'Marcos Lima',
-   email: 'marcos@atelie.com',
-   phone: '(11) 96543-2109',
-   password: '123456',
-   role: 'Estoquista',
-   roleLabel: 'Almoxarife / Estoquista',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: true, purchases: true, products: true, pricing: false, clients: false, quotes: false, orders: false, production: false, financial: false, users: false, settings: false
-   }
-  },
-
-  // --- ATELIÊ 2: STUDIO LUZ DIVINA ---
-  {
-   id: 'user_admin_luz',
-   tenantId: 'tenant_luz_divina',
-   atelierId: 'atl_luz_principal',
-   atelierIds: ['atl_luz_principal'],
-   isOwner: true,
-   isAdmin: true,
-   username: 'AdminLuz',
-   name: 'Administrador (Luz Divina)',
-   email: 'admin@luzdivina.com',
-   phone: '(21) 98888-7777',
-   password: '301310Lr',
-   role: 'Administrador',
-   roleLabel: 'Administrador Titular',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: true, purchases: true, products: true, pricing: true, clients: true, quotes: true, orders: true, production: true, financial: true, users: true, settings: true
-   }
-  },
-  {
-   id: 'user_carlos_luz',
-   tenantId: 'tenant_luz_divina',
-   atelierId: 'atl_luz_principal',
-   atelierIds: ['atl_luz_principal'],
-   isOwner: false,
-   isAdmin: false,
-   username: 'CarlosLuz',
-   name: 'Carlos Mendonça',
-   email: 'carlos@luzdivina.com',
-   phone: '(21) 97777-6666',
-   password: '123456',
-   role: 'Vendedor',
-   roleLabel: 'Vendedora / Comercial',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: false, purchases: false, products: true, pricing: true, clients: true, quotes: true, orders: true, production: false, financial: false, users: false, settings: false
-   }
-  },
-  {
-   id: 'user_mariana_luz',
-   tenantId: 'tenant_luz_divina',
-   atelierId: 'atl_luz_principal',
-   atelierIds: ['atl_luz_principal'],
-   isOwner: false,
-   isAdmin: false,
-   username: 'MarianaLuz',
-   name: 'Mariana Costa',
-   email: 'mariana@luzdivina.com',
-   phone: '(21) 96666-5555',
-   password: '123456',
-   role: 'Artesão',
-   roleLabel: 'Artesã / Chão de Fábrica',
-   isActive: true,
-   photoUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?q=80&w=150&auto=format&fit=crop',
-   permissions: {
-    dashboard: true, inventory: false, purchases: false, products: true, pricing: false, clients: false, quotes: false, orders: true, production: true, financial: false, users: false, settings: false
-   }
-  }
-];
-
-const initialPayables: AccountPayable[] = [
-  {
-    id: "pay1",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Fornecedor de Metais e Cruzes (1/2)",
-    supplierName: "Metais Sacros Brasil",
-    category: "Compra de Materiais",
-    issueDate: "2026-06-01",
-    dueDate: "2026-06-20",
-    amount: 450.00,
-    paidAmount: 0,
-    installmentNumber: 1,
-    totalInstallments: 2,
-    status: "overdue",
-    barcode: "34191.79001 01043.510047 91020.150008 8 99800000045000",
-    pixKey: "financeiro@metaissacros.com.br",
-    notes: "Fatura de insumos de crucifixos em ouro velho",
-    createdAt: "2026-06-01T10:00:00Z"
-  },
-  {
-    id: "pay2",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Fornecedor de Metais e Cruzes (2/2)",
-    supplierName: "Metais Sacros Brasil",
-    category: "Compra de Materiais",
-    issueDate: "2026-06-01",
-    dueDate: "2026-07-20",
-    amount: 450.00,
-    paidAmount: 0,
-    installmentNumber: 2,
-    totalInstallments: 2,
-    status: "pending",
-    barcode: "34191.79001 01043.510047 91020.150008 8 99800000045000",
-    pixKey: "financeiro@metaissacros.com.br",
-    notes: "Segunda parcela de crucifixos",
-    createdAt: "2026-06-01T10:00:00Z"
-  },
-  {
-    id: "pay3",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Aluguel e Condomínio do Ateliê",
-    supplierName: "Imobiliária São José",
-    category: "Custos Fixos",
-    issueDate: "2026-06-01",
-    dueDate: "2026-06-10",
-    amount: 1200.00,
-    paidAmount: 1200.00,
-    installmentNumber: 1,
-    totalInstallments: 1,
-    status: "paid",
-    paymentDate: "2026-06-09",
-    paymentMethod: "pix",
-    notes: "Aluguel mensal quitado via PIX",
-    createdAt: "2026-06-01T08:00:00Z"
-  },
-  {
-    id: "pay_luz_1",
-    tenantId: "tenant_luz_divina",
-    description: "Fornecedor de Cera de Abelha",
-    supplierName: "Apiários da Serra",
-    category: "Compra de Materiais",
-    issueDate: "2026-06-05",
-    dueDate: "2026-06-25",
-    amount: 320.00,
-    paidAmount: 0,
-    installmentNumber: 1,
-    totalInstallments: 1,
-    status: "pending",
-    pixKey: "apiario@serra.com.br",
-    createdAt: "2026-06-05T09:00:00Z"
-  }
-];
-
-const initialReceivables: AccountReceivable[] = [
-  {
-    id: "rec1",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Pedido #00101 - Terço Imperial (1/2)",
-    clientName: "Paróquia Nossa Senhora da Paz",
-    clientId: "c2",
-    orderId: "o1",
-    orderNumber: "00101",
-    category: "Venda de Terço",
-    issueDate: "2026-06-15",
-    dueDate: "2026-06-15",
-    amount: 320.00,
-    receivedAmount: 320.00,
-    installmentNumber: 1,
-    totalInstallments: 2,
-    status: "received",
-    receiptDate: "2026-06-15",
-    paymentMethod: "pix",
-    notes: "Entrada do pedido recebida via PIX",
-    createdAt: "2026-06-15T14:45:00Z"
-  },
-  {
-    id: "rec2",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Pedido #00101 - Terço Imperial (2/2)",
-    clientName: "Paróquia Nossa Senhora da Paz",
-    clientId: "c2",
-    orderId: "o1",
-    orderNumber: "00101",
-    category: "Venda de Terço",
-    issueDate: "2026-06-15",
-    dueDate: "2026-06-30",
-    amount: 320.00,
-    receivedAmount: 0,
-    installmentNumber: 2,
-    totalInstallments: 2,
-    status: "pending",
-    paymentLink: "https://pay.ateliesagrado.com/c/rec2",
-    pixCopyPaste: "00020126580014br.gov.bcb.pix0136pix@ateliesagrado.com.br5204000053039865406320.005802BR5921Atelie Sagrado LTDA6009Sao Paulo62070503REC26304E8A2",
-    notes: "Saldo restante contra entrega do produto",
-    createdAt: "2026-06-15T14:45:00Z"
-  },
-  {
-    id: "rec3",
-    tenantId: "tenant_atelie_sagrado",
-    description: "Restauração de Crucifixo de Madeira",
-    clientName: "Ana Maria de Sousa",
-    clientId: "c1",
-    category: "Restauração",
-    issueDate: "2026-05-20",
-    dueDate: "2026-06-05",
-    amount: 280.00,
-    receivedAmount: 0,
-    installmentNumber: 1,
-    totalInstallments: 1,
-    status: "overdue",
-    paymentLink: "https://pay.ateliesagrado.com/c/rec3",
-    notes: "Cobrança vencida em atraso",
-    createdAt: "2026-05-20T11:00:00Z"
-  },
-  {
-    id: "rec_luz_1",
-    tenantId: "tenant_luz_divina",
-    description: "Vela Votiva Decorada",
-    clientName: "Igreja de São Bento",
-    category: "Velas",
-    issueDate: "2026-06-10",
-    dueDate: "2026-06-25",
-    amount: 190.00,
-    receivedAmount: 190.00,
-    installmentNumber: 1,
-    totalInstallments: 1,
-    status: "received",
-    receiptDate: "2026-06-12",
-    paymentMethod: "pix",
-    createdAt: "2026-06-10T09:00:00Z"
-  }
-];
-
-const initialNotifications: SystemNotification[] = [
-  {
-    id: 'notif_1',
-    tenantId: 'tenant_atelie_sagrado',
-    title: '🎉 Bem-vindo ao Sistema do Ateliê Sagrado',
-    message: 'Seu painel integrado está pronto! Acompanhe as suas vendas, estoque e produção em tempo real.',
-    type: 'success',
-    date: new Date().toISOString(),
-    read: false
-  }
-];
-
 export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
  const [tenants, setTenants] = useState<Tenant[]>(initialTenants);
  const [currentTenantId, setCurrentTenantId] = useState<string>('tenant_atelie_sagrado');
@@ -1249,17 +326,140 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    sandbox: true
  });
 
+  const hydrateFromServer = async (tenantOverride?: string) => {
+   const token = safeStorage.getItem('as_jwt') || safeStorage.getItem('as_access_token');
+   if (!token) return;
+   const targetTenant = tenantOverride || safeStorage.getItem('as_active_tenant_id') || currentTenantId;
+   try {
+    const res = await fetch('/api/database', {
+     headers: {
+      'Authorization': `Bearer ${token}`,
+      ...(targetTenant ? { 'x-tenant-id': targetTenant } : {})
+     }
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const mergeById = <T extends { id: string }>(localArr: T[], serverArr?: T[]): T[] => {
+     if (!Array.isArray(serverArr) || serverArr.length === 0) return localArr;
+     const map = new Map<string, T>();
+     localArr.forEach(item => map.set(item.id, item));
+     serverArr.forEach(item => map.set(item.id, item));
+     return Array.from(map.values());
+    };
+    if (Array.isArray(data.tenants) && data.tenants.length > 0) {
+     setTenants(prev => {
+      const merged = mergeById(prev, data.tenants);
+      safeStorage.setItem('as_tenants', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.clients) && data.clients.length > 0) {
+     setClients(prev => {
+      const merged = mergeById(prev, data.clients);
+      safeStorage.setItem('as_clients', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.inventory) && data.inventory.length > 0) {
+     setInventory(prev => {
+      const merged = mergeById(prev, data.inventory);
+      safeStorage.setItem('as_inventory', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.products) && data.products.length > 0) {
+     setProducts(prev => {
+      const merged = mergeById(prev, data.products);
+      safeStorage.setItem('as_products', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.quotes) && data.quotes.length > 0) {
+     setQuotes(prev => {
+      const merged = mergeById(prev, data.quotes);
+      safeStorage.setItem('as_quotes', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.orders) && data.orders.length > 0) {
+     setOrders(prev => {
+      const merged = mergeById(prev, data.orders);
+      safeStorage.setItem('as_orders', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.productionTasks) && data.productionTasks.length > 0) {
+     setProductionTasks(prev => {
+      const merged = mergeById(prev, data.productionTasks);
+      safeStorage.setItem('as_production_tasks', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.transactions) && data.transactions.length > 0) {
+     setTransactions(prev => {
+      const merged = mergeById(prev, data.transactions);
+      safeStorage.setItem('as_transactions', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.payables) && data.payables.length > 0) {
+     setPayables(prev => {
+      const merged = mergeById(prev, data.payables);
+      safeStorage.setItem('as_payables', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.receivables) && data.receivables.length > 0) {
+     setReceivables(prev => {
+      const merged = mergeById(prev, data.receivables);
+      safeStorage.setItem('as_receivables', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.paymentCharges) && data.paymentCharges.length > 0) {
+     setPaymentCharges(prev => {
+      const merged = mergeById(prev, data.paymentCharges);
+      safeStorage.setItem('as_payment_charges', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (Array.isArray(data.ateliers) && data.ateliers.length > 0) {
+     setAteliers(prev => {
+      const merged = mergeById(prev, data.ateliers);
+      safeStorage.setItem('as_ateliers', JSON.stringify(merged));
+      return merged;
+     });
+    }
+    if (data.paymentConfig) {
+     setPaymentConfig(prev => {
+      const next = { ...prev, ...data.paymentConfig };
+      safeStorage.setItem('as_payment_config', JSON.stringify(next));
+      return next;
+     });
+    }
+    if (data.settings && typeof data.settings === 'object') {
+     setSettings(prev => {
+      const next = { ...defaultSettings, ...prev, ...data.settings, theme: 'light' as const };
+      safeStorage.setItem('as_settings', JSON.stringify(next));
+      return next;
+     });
+    }
+   } catch {
+    // Fallback offline silencioso
+   }
+  };
+
  // Initialize and load from LocalStorage
  useEffect(() => {
  const localUser = safeStorage.getItem('as_user');
+ let parsedLocalUser: AppUser | null = null;
  if (localUser) {
  try {
- setUser(JSON.parse(localUser));
- } catch (e) {
+ parsedLocalUser = JSON.parse(localUser);
+ setUser(parsedLocalUser);
+ } catch {
  setUser(null);
  }
- } else {
- // Keep user as null initially to force modern Auth Screen
  }
 
  const loadData = <T,>(key: string, initial: T[]): T[] => {
@@ -1269,7 +469,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     const parsed = JSON.parse(stored);
     if (Array.isArray(parsed)) return parsed;
     return initial;
-   } catch (e) {
+   } catch {
     return initial;
    }
   }
@@ -1280,11 +480,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const loadedTenants = loadData('tenants', initialTenants);
  setTenants(loadedTenants);
  const storedActiveTenantId = safeStorage.getItem('as_active_tenant_id');
- if (storedActiveTenantId && loadedTenants.some(t => t.id === storedActiveTenantId)) {
-   setCurrentTenantId(storedActiveTenantId);
- } else if (loadedTenants.length > 0) {
-   setCurrentTenantId(loadedTenants[0].id);
- }
+ const resolvedTenantId =
+  parsedLocalUser?.tenantId ||
+  (storedActiveTenantId && loadedTenants.some(t => t.id === storedActiveTenantId) ? storedActiveTenantId : loadedTenants[0]?.id || 'tenant_atelie_sagrado');
+ setCurrentTenantId(resolvedTenantId);
+
  // Purge legacy mock data if detected in localStorage
  ['clients', 'inventory', 'products', 'quotes', 'orders', 'production_tasks', 'transactions', 'payables', 'receivables', 'payment_charges'].forEach(k => {
   const raw = safeStorage.getItem(`as_${k}`);
@@ -1305,15 +505,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  setPaymentCharges(loadData('payment_charges', []));
  const storedPayConfig = safeStorage.getItem('as_payment_config');
  if (storedPayConfig) {
-   try { setPaymentConfig(JSON.parse(storedPayConfig)); } catch (e) {}
+   try { setPaymentConfig(JSON.parse(storedPayConfig)); } catch {}
  }
 
- const initialAgendaActivities: AgendaActivity[] = [];
-
- const initialAuditLogs: AuditLog[] = [];
-
- setAgendaActivities(loadData('agenda_activities', initialAgendaActivities));
- setAuditLogs(loadData('audit_logs', initialAuditLogs));
+ setAgendaActivities(loadData('agenda_activities', []));
+ setAuditLogs(loadData('audit_logs', []));
  setUsers(loadData('users', []));
  setAteliers(loadData('ateliers', initialAteliers));
  setNotifications(loadData('notifications', []));
@@ -1323,10 +519,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  if (storedSettings) {
  try {
  loadedSettings = JSON.parse(storedSettings);
- // Force 'light' theme as requested by user to appreciate clear colors
  loadedSettings.theme = 'light';
  safeStorage.setItem('as_settings', JSON.stringify(loadedSettings));
- } catch (e) {
+ } catch {
  loadedSettings = defaultSettings;
  }
  } else {
@@ -1334,18 +529,45 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  }
  loadedSettings.theme = 'light';
  setSettings(loadedSettings);
+
+ hydrateFromServer(resolvedTenantId);
  }, []);
 
- // Real-time inter-tab storage synchronization
+ // Real-time inter-tab and auth event synchronization
  useEffect(() => {
   const handleStorageChange = (e: StorageEvent) => {
    if (e.key && e.key.startsWith('as_')) {
     syncAllData();
    }
   };
+  const handleAuthChanged = () => {
+   const rawUser = safeStorage.getItem('as_user');
+   let nextTenantId: string | undefined;
+   if (rawUser) {
+    try {
+     const parsed = JSON.parse(rawUser);
+     setUser(parsed);
+     nextTenantId = parsed?.tenantId;
+    } catch {
+     setUser(null);
+    }
+   } else {
+    setUser(null);
+   }
+   const activeTenant = nextTenantId || safeStorage.getItem('as_active_tenant_id') || undefined;
+   if (activeTenant) {
+    setCurrentTenantId(activeTenant);
+   }
+   syncAllData();
+   if (rawUser) {
+    hydrateFromServer(activeTenant);
+   }
+  };
   window.addEventListener('storage', handleStorageChange);
+  window.addEventListener('as_auth_changed', handleAuthChanged);
   return () => {
    window.removeEventListener('storage', handleStorageChange);
+   window.removeEventListener('as_auth_changed', handleAuthChanged);
   };
  }, []);
 
@@ -1356,6 +578,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    const target = tenants.find(t => t.id === operatorTenantId);
    if (target) {
     switchTenant(operatorTenantId);
+   } else {
+    setCurrentTenantId(operatorTenantId);
+    safeStorage.setItem('as_active_tenant_id', operatorTenantId);
    }
   }
  }, [user, tenants, currentTenantId]);
@@ -1384,11 +609,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const parsedUsers: AppUser[] = storedUsers ? JSON.parse(storedUsers) : [];
   
   const userMap = new Map<string, AppUser>();
-  [
-   ...initialUsers,
-   ...parsedUsers,
-   ...users
-  ].forEach(u => userMap.set(u.id, u));
+  [...parsedUsers, ...users].forEach(u => userMap.set(u.id, u));
 
   const userList = Array.from(userMap.values());
 
@@ -1400,12 +621,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   );
 
   if (foundUser) {
-   setUser(foundUser);
-   safeStorage.setItem('as_user', JSON.stringify(foundUser));
-   if (foundUser.tenantId) {
-     setCurrentTenantId(foundUser.tenantId);
-     safeStorage.setItem('as_active_tenant_id', foundUser.tenantId);
-     const targetTenant = tenants.find(t => t.id === foundUser.tenantId);
+   const { password: _p, ...safeUser } = foundUser;
+   setUser(safeUser);
+   safeStorage.setItem('as_user', JSON.stringify(safeUser));
+   if (safeUser.tenantId) {
+     setCurrentTenantId(safeUser.tenantId);
+     safeStorage.setItem('as_active_tenant_id', safeUser.tenantId);
+     const targetTenant = tenants.find(t => t.id === safeUser.tenantId);
      if (targetTenant?.primaryColor) {
        applyThemeColors(targetTenant.primaryColor);
        setSettings(prev => ({
@@ -1415,60 +637,31 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        }));
      }
    }
+   window.dispatchEvent(new CustomEvent('as_auth_changed'));
    return true;
   }
   return false;
  };
 
- const loginWithGoogle = (googleData: { email: string; name?: string; photoUrl?: string; role?: string; token?: string }): AppUser => {
-  const email = googleData.email || 'artsllumos@gmail.com';
-  let found = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-
-  if (!found) {
-   found = {
-    id: 'user_g_' + Date.now(),
-    tenantId: currentTenant?.id || 'tenant-default',
-    username: email.split('@')[0],
-    name: googleData.name || 'Arthur Santos',
-    email: email,
-    role: googleData.role || 'Administrador',
-    isActive: true,
-    photoUrl: googleData.photoUrl || 'https://lh3.googleusercontent.com/a/default-user',
-    permissions: {
-     dashboard: true, inventory: true, purchases: true, products: true, pricing: true, clients: true, quotes: true, orders: true, production: true, financial: true, settings: true
-    }
-   };
-   const updated = [...users, found];
-   setUsers(updated);
-   saveToLocal('users', updated);
-  }
-
-  if (!found.permissions) {
-   found.permissions = {
-    dashboard: true, inventory: true, purchases: true, products: true, pricing: true, clients: true, quotes: true, orders: true, production: true, financial: true, settings: true
-   };
-  }
-
-  setUser(found);
-  safeStorage.setItem('as_user', JSON.stringify(found));
-  if (googleData.token) {
-   safeStorage.setItem('as_jwt', googleData.token);
-  }
-  return found;
- };
-
  const logout = () => {
   setUser(null);
   safeStorage.removeItem('as_user');
+  safeStorage.removeItem('as_jwt');
+  safeStorage.removeItem('as_access_token');
+  window.dispatchEvent(new CustomEvent('as_auth_changed'));
  };
 
  const recoverPassword = (email: string): boolean => {
   return email.includes('@');
  };
 
+ const getAuthToken = (): string | null => {
+   return safeStorage.getItem('as_jwt') || safeStorage.getItem('as_access_token');
+ };
+
  // Helper to build authenticated headers for backend API communication
  const getAuthHeaders = (extraTenantId?: string): Record<string, string> => {
-   const token = safeStorage.getItem('as_jwt') || safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    const orgId = extraTenantId || currentTenantId || 'tenant_atelie_sagrado';
    const headers: Record<string, string> = {
      'Content-Type': 'application/json',
@@ -1477,23 +670,39 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    if (token) {
      headers['Authorization'] = `Bearer ${token}`;
    }
-   const storedUser = safeStorage.getItem('as_user');
-   let email = user?.email;
-   let uid = user?.id;
-   if (!email && storedUser) {
-     try {
-       const parsed = JSON.parse(storedUser);
-       email = parsed.email;
-       uid = parsed.id;
-     } catch {}
-   }
-   if (email) {
-     headers['x-user-email'] = email;
-   }
-   if (uid) {
-     headers['x-user-id'] = uid;
-   }
    return headers;
+ };
+
+ const pushStudioSync = (payload: {
+  inventory?: InventoryItem[];
+  products?: Product[];
+  quotes?: Quote[];
+  clients?: Client[];
+  settings?: Partial<SystemSettings>;
+ }) => {
+  if (!getAuthToken()) return;
+  const tid = currentTenantId || 'tenant_atelie_sagrado';
+  fetch('/api/studio/admin/sync', {
+   method: 'POST',
+   headers: getAuthHeaders(tid),
+   body: JSON.stringify(payload),
+  })
+   .then((res) => (res.ok ? res.json() : null))
+   .then((data) => {
+    if (data?.studioQuotes?.length) {
+     setQuotes((prev) => {
+      const map = new Map<string, Quote>();
+      prev.forEach((q) => map.set(q.id, q));
+      data.studioQuotes.forEach((sq: Quote) => {
+       if (!map.has(sq.id)) map.set(sq.id, sq);
+      });
+      const merged = Array.from(map.values());
+      saveToLocal('quotes', merged);
+      return merged;
+     });
+    }
+   })
+   .catch(() => {});
  };
 
  // User CRUD Methods - Cada operador vinculado exclusivamente a 1 único Ateliê
@@ -1761,7 +970,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  addAgendaActivity({
   time: '10:00',
-  date: new Date().toISOString().split('T')[0],
+  date: getTodayLocalIso(),
   title: `Contato de Boas-Vindas: Cliente ${newClient.name}`,
   type: 'meeting',
   status: 'Pendente'
@@ -1813,6 +1022,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const updated = [newItem, ...inventory];
  setInventory(updated);
  saveToLocal('inventory', updated);
+ pushStudioSync({ inventory: updated });
  };
 
  const updateInventoryItem = (id: string, updatedFields: Partial<InventoryItem>) => {
@@ -1830,6 +1040,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updated = inventory.map(i => i.id === id ? { ...i, ...sanitizedFields } : i);
   setInventory(updated);
   saveToLocal('inventory', updated);
+  pushStudioSync({ inventory: updated });
 
   const itemAfter = updated.find(i => i.id === id);
   if (itemBefore && itemAfter && updatedFields.quantity !== undefined && updatedFields.quantity !== itemBefore.quantity) {
@@ -1843,7 +1054,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     );
     addAgendaActivity({
      time: '11:00',
-     date: new Date().toISOString().split('T')[0],
+     date: getTodayLocalIso(),
      title: `COMPRA URGENTE: Reposição do insumo ESGOTADO "${itemAfter.name}"`,
      type: 'purchase',
      status: 'Pendente'
@@ -1856,7 +1067,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     );
     addAgendaActivity({
      time: '11:00',
-     date: new Date().toISOString().split('T')[0],
+     date: getTodayLocalIso(),
      title: `Compra: Reposição do insumo com estoque baixo "${itemAfter.name}"`,
      type: 'purchase',
      status: 'Pendente'
@@ -1878,6 +1089,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updated = inventory.map(i => i.id === id ? { ...i, isDeleted: true } : i);
   setInventory(updated);
   saveToLocal('inventory', updated);
+  pushStudioSync({ inventory: updated });
   toast.success('Insumo arquivado', `Insumo "${target?.name || ''}" foi removido do estoque ativo.`);
  };
 
@@ -1940,7 +1152,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   category: 'Compra de Matéria-Prima',
   contactName: contactName || target.supplier || 'Fornecedor Diverso',
   value: roundCurrency(value),
-  date: new Date().toISOString().split('T')[0],
+  date: getTodayLocalIso(),
   paymentMethod: 'Pix',
   notes: `Estoque+: ${safeAmount} ${target.unit} de ${target.name}. Obs: ${notes}`
   });
@@ -1950,7 +1162,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        category: 'Perda/Ajuste de Estoque',
        contactName: contactName || 'Ateliê Sagrado',
        value: 0,
-       date: new Date().toISOString().split('T')[0],
+       date: getTodayLocalIso(),
        paymentMethod: 'Outros',
        notes: `Estoque-: ${Math.abs(safeAmount)} ${target.unit} de ${target.name}. Obs: ${notes}`
      });
@@ -1991,18 +1203,21 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const updated = [newProduct, ...products];
  setProducts(updated);
  saveToLocal('products', updated);
+ pushStudioSync({ products: updated });
  };
 
  const updateProduct = (id: string, updatedFields: Partial<Product>) => {
  const updated = products.map(p => p.id === id ? { ...p, ...updatedFields } : p);
  setProducts(updated);
  saveToLocal('products', updated);
+ pushStudioSync({ products: updated });
  };
 
  const deleteProduct = (id: string) => {
  const updated = products.map(p => p.id === id ? { ...p, isDeleted: true } : p);
  setProducts(updated);
  saveToLocal('products', updated);
+ pushStudioSync({ products: updated });
  };
 
  // QUOTES CRUD
@@ -2034,6 +1249,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   const updated = [newQuote, ...quotes];
  setQuotes(updated);
  saveToLocal('quotes', updated);
+ pushStudioSync({ quotes: updated });
 
  addNotification(
   "📝 Novo Orçamento",
@@ -2046,12 +1262,14 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  const updated = quotes.map(q => q.id === id ? { ...q, ...updatedFields } : q);
  setQuotes(updated);
  saveToLocal('quotes', updated);
+ pushStudioSync({ quotes: updated });
  };
 
  const deleteQuote = (id: string) => {
  const updated = quotes.map(q => q.id === id ? { ...q, isDeleted: true } : q);
  setQuotes(updated);
  saveToLocal('quotes', updated);
+ pushStudioSync({ quotes: updated });
  };
 
  const duplicateQuote = (id: string) => {
@@ -2062,7 +1280,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  ...original,
  id: 'quote_' + Date.now(),
  status: 'pending',
- date: new Date().toISOString().split('T')[0],
+ date: getTodayLocalIso(),
  createdAt: new Date().toISOString()
  };
  const updated = [duplicated, ...quotes];
@@ -2080,14 +1298,18 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   }
  const quote = quotes.find(q => q.id === quoteId);
  if (!quote) return { success: false, error: 'Orçamento não encontrado.' };
+ if (quote.status === 'converted') {
+  return { success: false, error: 'Este orçamento já foi convertido em pedido anteriormente.' };
+ }
 
  // 1. Check material requirements and inventory
  const materialRequirements: Record<string, { required: number; name: string; unit: string; available: number }> = {};
 
  for (const item of quote.items) {
  const prod = products.find(p => p.id === item.productId);
- if (prod && prod.composition) {
- for (const comp of prod.composition) {
+ const composition = item.customComposition || prod?.composition;
+ if (composition) {
+ for (const comp of composition) {
  const mat = inventory.find(m => m.id === comp.materialId);
  if (mat) {
  const needed = comp.quantity * item.quantity;
@@ -2131,8 +1353,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  let updatedInventory = [...inventory];
  quote.items.forEach(item => {
  const prod = products.find(p => p.id === item.productId);
- if (prod && prod.composition) {
- prod.composition.forEach(comp => {
+ const composition = item.customComposition || prod?.composition;
+ if (composition) {
+ composition.forEach(comp => {
  updatedInventory = updatedInventory.map(m => {
  if (m.id === comp.materialId) {
  const deductedQty = roundQty(comp.quantity * item.quantity);
@@ -2148,6 +1371,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  });
  setInventory(updatedInventory);
  saveToLocal('inventory', updatedInventory);
+ pushStudioSync({ inventory: updatedInventory });
 
  // 3. Update quote status to converted
  updateQuote(quoteId, { status: 'converted' });
@@ -2163,7 +1387,8 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     laborHourlyRate: settings.laborHourlyRate || 0,
     indirectCosts: settings.indirectCosts || 0
   };
- const year = new Date().getFullYear();
+ const todayIso = getTodayLocalIso();
+ const year = todayIso.slice(0, 4);
  const orderNum = `PED-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
  const originQuoteCode = quote.quoteNumber || `Q-${quoteId.substring(6, 10)}`;
  const newOrder: Order = {
@@ -2182,8 +1407,8 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  total: i.total
  })),
  totalValue: quote.total,
- date: new Date().toISOString().split('T')[0],
- dueDate: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 10 days default
+ date: todayIso,
+ dueDate: addDaysLocal(todayIso, 10),
  status: 'received',
  productionProgress: 0,
  timeline: [
@@ -2198,15 +1423,19 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  newOrder.snapshot = snapshot;
-  const updatedOrders = [newOrder, ...orders];
- setOrders(updatedOrders);
- saveToLocal('orders', updatedOrders);
+ setOrders(prev => {
+  const updatedOrders = [newOrder, ...prev];
+  saveToLocal('orders', updatedOrders);
+  return updatedOrders;
+ });
 
- // Sincroniza com endpoint persistente no backend
- fetch(`/api/quotes/${quoteId}/convert`, {
-   method: 'POST',
-   headers: getAuthHeaders(quote.tenantId || currentTenantId)
- }).catch(() => {});
+ // Sincroniza com endpoint persistente no backend quando autenticado
+ if (getAuthToken()) {
+  fetch(`/api/quotes/${quoteId}/convert`, {
+    method: 'POST',
+    headers: getAuthHeaders(quote.tenantId || currentTenantId)
+  }).catch(() => {});
+ }
 
  // 5. Register a Production task for each item in the order
  const newTasks: ProductionTask[] = quote.items.map((item, idx) => {
@@ -2228,11 +1457,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
  });
 
- const updatedTasks = [...newTasks, ...productionTasks];
- setProductionTasks(updatedTasks);
- saveToLocal('production_tasks', updatedTasks);
+ setProductionTasks(prev => {
+  const updatedTasks = [...newTasks, ...prev];
+  saveToLocal('production_tasks', updatedTasks);
+  return updatedTasks;
+ });
 
- // 6. Automatically register Account Receivable and Financial Receipt
+ // 6. Register pending Account Receivable (settled when customer pays)
  const newReceivable: AccountReceivable = {
   id: 'rec_' + Date.now(),
   tenantId: quote.tenantId || currentTenantId,
@@ -2245,28 +1476,18 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   issueDate: newOrder.date,
   dueDate: newOrder.dueDate,
   amount: newOrder.totalValue,
-  receivedAmount: newOrder.totalValue,
+  receivedAmount: 0,
   installmentNumber: 1,
   totalInstallments: 1,
-  status: 'received',
-  paymentMethod: 'Pix',
-  receiptDate: newOrder.date,
-  notes: `Recebimento Ref. Pedido ${orderNum}`,
+  status: 'pending',
+  paymentMethod: 'pix',
+  notes: `Título gerado pela conversão do orçamento ${originQuoteCode} (Pedido ${orderNum})`,
   createdAt: new Date().toISOString()
  };
  setReceivables(prev => {
   const updatedRecs = [newReceivable, ...prev];
   saveToLocal('receivables', updatedRecs);
   return updatedRecs;
- });
- addTransaction({
- type: 'income',
- category: 'Venda de Produtos',
- contactName: quote.clientName,
- value: quote.total,
- date: new Date().toISOString().split('T')[0],
- paymentMethod: 'Pix',
- notes: `Venda Ref. Pedido ${orderNum}`
  });
 
  addNotification(
@@ -2278,13 +1499,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  // Generate automated audit log & agenda activity
  addAuditLog({
   user: user?.name || 'Administrador',
-  action: `Converteu o Orçamento Q-${quoteId.substring(6, 10)} no Pedido de Venda ${orderNum} para o cliente "${quote.clientName}"`,
+  action: `Converteu o Orçamento ${originQuoteCode} no Pedido de Venda ${orderNum} para o cliente "${quote.clientName}"`,
   module: 'quotes'
  });
 
  addAgendaActivity({
   time: '09:00',
-  date: new Date().toISOString().split('T')[0],
+  date: todayIso,
   title: `Produção: Iniciar separação de materiais para o Pedido ${orderNum} (${quote.clientName})`,
   type: 'production',
   status: 'Pendente'
@@ -2348,10 +1569,13 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
  }
 
- const year = new Date().getFullYear();
+ const todayIso = getTodayLocalIso();
+ const year = todayIso.slice(0, 4);
  const orderNum = `PED-${year}-${Math.floor(1000 + Math.random() * 9000)}`;
  const newOrder: Order = {
  ...orderData,
+ date: orderData.date || todayIso,
+ dueDate: orderData.dueDate || addDaysLocal(todayIso, 10),
  tenantId: (orderData as any).tenantId || currentTenantId,
  id: 'order_' + Date.now(),
  orderNumber: orderNum,
@@ -2375,9 +1599,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     laborHourlyRate: settings.laborHourlyRate || 0,
     indirectCosts: settings.indirectCosts || 0
   };
-  const updated = [newOrder, ...orders];
- setOrders(updated);
- saveToLocal('orders', updated);
+ setOrders(prev => {
+  const updated = [newOrder, ...prev];
+  saveToLocal('orders', updated);
+  return updated;
+ });
 
  // Register Production tasks for items
  const newTasks: ProductionTask[] = orderData.items.map((item, idx) => {
@@ -2398,9 +1624,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  createdAt: new Date().toISOString()
  };
  });
- const updatedTasks = [...newTasks, ...productionTasks];
- setProductionTasks(updatedTasks);
- saveToLocal('production_tasks', updatedTasks);
+ setProductionTasks(prev => {
+  const updatedTasks = [...newTasks, ...prev];
+  saveToLocal('production_tasks', updatedTasks);
+  return updatedTasks;
+ });
 
  // Deduct materials from Inventory for this order in batch
  let updatedInventory = [...inventory];
@@ -2446,7 +1674,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  }
  });
 
- // Add Account Receivable entry
+ // Add pending Account Receivable entry (cash income recorded on settlement)
  const newReceivable: AccountReceivable = {
   id: 'rec_' + Date.now(),
   tenantId: (orderData as any).tenantId || currentTenantId,
@@ -2459,30 +1687,18 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   issueDate: newOrder.date,
   dueDate: newOrder.dueDate,
   amount: newOrder.totalValue,
-  receivedAmount: newOrder.totalValue,
+  receivedAmount: 0,
   installmentNumber: 1,
   totalInstallments: 1,
-  status: 'received',
-  paymentMethod: 'Pix',
-  receiptDate: newOrder.date,
-  notes: `Recebimento Ref. Pedido ${orderNum}`,
+  status: 'pending',
+  paymentMethod: 'pix',
+  notes: `Título gerado automaticamente pelo Pedido ${orderNum}`,
   createdAt: new Date().toISOString()
  };
  setReceivables(prev => {
   const updatedRecs = [newReceivable, ...prev];
   saveToLocal('receivables', updatedRecs);
   return updatedRecs;
- });
-
- // Add financial entry
- addTransaction({
- type: 'income',
- category: 'Venda de Produtos',
- contactName: orderData.clientName,
- value: orderData.totalValue,
- date: new Date().toISOString().split('T')[0],
- paymentMethod: 'Pix',
- notes: `Venda Ref. Pedido ${orderNum}`
  });
 
  addNotification(
@@ -2500,7 +1716,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  addAgendaActivity({
   time: '09:00',
-  date: new Date().toISOString().split('T')[0],
+  date: todayIso,
   title: `Produção: Iniciar separação de materiais para o Pedido ${orderNum} (${orderData.clientName})`,
   type: 'production',
   status: 'Pendente'
@@ -2603,13 +1819,14 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
      indirectCost += (settings.indirectCosts || 0) * item.quantity;
     });
 
+    const todayIso = getTodayLocalIso();
     if (rawMaterialCost > 0) {
      addTransaction({
       type: 'expense',
       category: 'Custo de Matéria-Prima (Produção)',
       contactName: originalOrder.clientName,
       value: Number(rawMaterialCost.toFixed(2)),
-      date: new Date().toISOString().split('T')[0],
+      date: todayIso,
       paymentMethod: 'Pix',
       notes: `Dedução de insumos para fabricação do Pedido ${originalOrder.orderNumber}`
      });
@@ -2621,7 +1838,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       category: 'Custo de Mão de Obra (Produção)',
       contactName: originalOrder.clientName,
       value: Number(laborCost.toFixed(2)),
-      date: new Date().toISOString().split('T')[0],
+      date: todayIso,
       paymentMethod: 'Pix',
       notes: `Mão de obra direta alocada para o Pedido ${originalOrder.orderNumber}`
      });
@@ -2633,7 +1850,7 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
       category: 'Custos Indiretos (Produção)',
       contactName: originalOrder.clientName,
       value: Number(indirectCost.toFixed(2)),
-      date: new Date().toISOString().split('T')[0],
+      date: todayIso,
       paymentMethod: 'Pix',
       notes: `Rateio de custos indiretos atribuídos ao Pedido ${originalOrder.orderNumber}`
      });
@@ -2675,22 +1892,25 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    }
 
    if (targetTaskStatus) {
-    const updatedT = productionTasks.map(t => {
-     if (t.orderId === id) {
-      if (targetTaskStatus === 'todo') {
-       return { ...t, status: 'todo' as ProductionStatus, startDate: null, endDate: null };
-      } else if (targetTaskStatus === 'done' && t.status !== 'done') {
-       return { ...t, status: 'done' as ProductionStatus, endDate: new Date().toISOString().split('T')[0] };
-      } else if (targetTaskStatus === 'finishing' && t.status !== 'done' && t.status !== 'finishing') {
-       return { ...t, status: 'finishing' as ProductionStatus };
-      } else if (targetTaskStatus === 'producing' && t.status === 'todo') {
-       return { ...t, status: 'producing' as ProductionStatus, startDate: new Date().toISOString().split('T')[0] };
+    const todayIso = getTodayLocalIso();
+    setProductionTasks(prevTasks => {
+     const updatedT = prevTasks.map(t => {
+      if (t.orderId === id) {
+       if (targetTaskStatus === 'todo') {
+        return { ...t, status: 'todo' as ProductionStatus, startDate: null, endDate: null };
+       } else if (targetTaskStatus === 'done' && t.status !== 'done') {
+        return { ...t, status: 'done' as ProductionStatus, endDate: todayIso };
+       } else if (targetTaskStatus === 'finishing' && t.status !== 'done' && t.status !== 'finishing') {
+        return { ...t, status: 'finishing' as ProductionStatus };
+       } else if (targetTaskStatus === 'producing' && t.status === 'todo') {
+        return { ...t, status: 'producing' as ProductionStatus, startDate: todayIso };
+       }
       }
-     }
-     return t;
+      return t;
+     });
+     saveToLocal('production_tasks', updatedT);
+     return updatedT;
     });
-    setProductionTasks(updatedT);
-    saveToLocal('production_tasks', updatedT);
    }
   }
  };
@@ -2858,123 +2078,109 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  // PRODUCTION TASKS
  const updateProductionTask = (id: string, updatedFields: Partial<ProductionTask>) => {
-  let targetOrderId = "";
-  let affectedTask: ProductionTask | null = null;
+  const previousTask = productionTasks.find(pt => pt.id === id);
+  if (!previousTask) return;
 
-  const updated = productionTasks.map(t => {
-   if (t.id === id) {
-    affectedTask = { ...t, ...updatedFields };
-    targetOrderId = t.orderId;
-    return affectedTask;
-   }
-   return t;
-  });
+  const affectedTask: ProductionTask = { ...previousTask, ...updatedFields };
+  const targetOrderId = previousTask.orderId;
 
-  setProductionTasks(updated);
-  saveToLocal('production_tasks', updated);
+  const nextTasks = productionTasks.map(t => (t.id === id ? affectedTask : t));
+  setProductionTasks(nextTasks);
+  saveToLocal('production_tasks', nextTasks);
 
-  if (!affectedTask || !targetOrderId) return;
+  if (!targetOrderId) return;
 
-  setTimeout(() => {
-   const parentOrder = orders.find(o => o.id === targetOrderId);
-   if (!parentOrder) return;
+  const siblings = nextTasks.filter(pt => pt.orderId === targetOrderId);
+  const siblingsCount = siblings.length;
+  if (siblingsCount === 0) return;
 
-   const siblings = updated.filter(pt => pt.orderId === targetOrderId);
-   const siblingsCount = siblings.length;
-   
-   if (siblingsCount > 0) {
-    const doneCount = siblings.reduce((acc, curr) => {
-     if (curr.status === 'done') return acc + 1;
-     if (curr.status === 'finishing') return acc + 0.85;
-     if (curr.status === 'producing') return acc + 0.5;
-     return acc;
-    }, 0);
-    const progress = Math.round((doneCount / siblingsCount) * 100);
+  const doneCount = siblings.reduce((acc, curr) => {
+   if (curr.status === 'done') return acc + 1;
+   if (curr.status === 'finishing') return acc + 0.85;
+   if (curr.status === 'producing') return acc + 0.5;
+   return acc;
+  }, 0);
+  const progress = Math.round((doneCount / siblingsCount) * 100);
 
-    let orderStatus: OrderStatus = parentOrder.status;
-    if (progress === 100) {
-     orderStatus = 'completed';
-    } else if (progress >= 85) {
-     orderStatus = 'finishing';
-    } else if (progress > 0) {
-     if (parentOrder.status === 'received' || parentOrder.status === 'approved') {
-      orderStatus = 'production';
-     }
-    }
+  const timelineEventsToAdd: OrderTimelineEvent[] = [];
+  const todayIso = getTodayLocalIso();
 
-    const timelineEventsToAdd: OrderTimelineEvent[] = [];
-    const currentTask = productionTasks.find(pt => pt.id === id);
-    
-    if (updatedFields.status && currentTask && updatedFields.status !== currentTask.status) {
-     const statusLabels: Record<ProductionStatus, string> = {
-      todo: 'Pendente',
-      producing: 'Em Produção',
-      finishing: 'Em Acabamento',
-      done: 'Concluído'
-     };
-     const newStatusLabel = statusLabels[updatedFields.status] || updatedFields.status;
-     timelineEventsToAdd.push({
-      id: 't_' + Date.now() + '_task_status',
-      date: new Date().toISOString().replace('T', ' ').substring(0, 16),
-      description: `Chão de Fábrica: Item "${affectedTask!.productName}" avançou para o estágio "${newStatusLabel}"`,
-      user: user?.name || "Ateliê Sagrado"
-     });
+  if (updatedFields.status && updatedFields.status !== previousTask.status) {
+   const statusLabels: Record<ProductionStatus, string> = {
+    todo: 'Pendente',
+    producing: 'Em Produção',
+    finishing: 'Em Acabamento',
+    done: 'Concluído'
+   };
+   const newStatusLabel = statusLabels[updatedFields.status] || updatedFields.status;
+   timelineEventsToAdd.push({
+    id: 't_' + Date.now() + '_task_status',
+    date: new Date().toISOString().replace('T', ' ').substring(0, 16),
+    description: `Chão de Fábrica: Item "${affectedTask.productName}" avançou para o estágio "${newStatusLabel}"`,
+    user: user?.name || "Ateliê Sagrado"
+   });
 
-     if (updatedFields.status === 'done') {
-      addNotification(
-       "🛠️ Item Concluído",
-       `Chão de Fábrica: O item "${affectedTask!.productName}" do Pedido ${affectedTask!.orderNumber} foi concluído!`,
-       "success"
-      );
+   if (updatedFields.status === 'done') {
+    addNotification(
+     "🛠️ Item Concluído",
+     `Chão de Fábrica: O item "${affectedTask.productName}" do Pedido ${affectedTask.orderNumber} foi concluído!`,
+     "success"
+    );
 
-      // Generate automated audit log & agenda activity for quality inspection
-      addAuditLog({
-       user: user?.name || 'Administrador',
-       action: `Concluiu a fabricação do item "${affectedTask!.productName}" do Pedido ${affectedTask!.orderNumber}`,
-       module: 'production'
-      });
-
-      addAgendaActivity({
-       time: '15:00',
-       date: new Date().toISOString().split('T')[0],
-       title: `Controle de Qualidade: Item "${affectedTask!.productName}" do Pedido ${affectedTask!.orderNumber}`,
-       type: 'production',
-       status: 'Pendente'
-      });
-     } else {
-      addNotification(
-       "🛠️ Produção Avançou",
-       `Chão de Fábrica: O item "${affectedTask!.productName}" do Pedido ${affectedTask!.orderNumber} avançou para "${newStatusLabel}".`,
-       "info"
-      );
-     }
-    }
-
-    if (updatedFields.responsible && currentTask && updatedFields.responsible !== currentTask.responsible) {
-     timelineEventsToAdd.push({
-      id: 't_' + Date.now() + '_task_resp',
-      date: new Date().toISOString().replace('T', ' ').substring(0, 16),
-      description: `Chão de Fábrica: Artesão "${updatedFields.responsible}" vinculado como responsável pelo item "${affectedTask!.productName}"`,
-      user: user?.name || "Ateliê Sagrado"
-     });
-    }
-
-    const updatedOrders = orders.map(o => {
-     if (o.id === targetOrderId) {
-      return {
-       ...o,
-       productionProgress: progress,
-       status: orderStatus,
-       timeline: [...o.timeline, ...timelineEventsToAdd]
-      };
-     }
-     return o;
+    addAuditLog({
+     user: user?.name || 'Administrador',
+     action: `Concluiu a fabricação do item "${affectedTask.productName}" do Pedido ${affectedTask.orderNumber}`,
+     module: 'production'
     });
 
-    setOrders(updatedOrders);
-    saveToLocal('orders', updatedOrders);
+    addAgendaActivity({
+     time: '15:00',
+     date: todayIso,
+     title: `Controle de Qualidade: Item "${affectedTask.productName}" do Pedido ${affectedTask.orderNumber}`,
+     type: 'production',
+     status: 'Pendente'
+    });
+   } else {
+    addNotification(
+     "🛠️ Produção Avançou",
+     `Chão de Fábrica: O item "${affectedTask.productName}" do Pedido ${affectedTask.orderNumber} avançou para "${newStatusLabel}".`,
+     "info"
+    );
    }
-  }, 50);
+  }
+
+  if (updatedFields.responsible && updatedFields.responsible !== previousTask.responsible) {
+   timelineEventsToAdd.push({
+    id: 't_' + Date.now() + '_task_resp',
+    date: new Date().toISOString().replace('T', ' ').substring(0, 16),
+    description: `Chão de Fábrica: Artesão "${updatedFields.responsible}" vinculado como responsável pelo item "${affectedTask.productName}"`,
+    user: user?.name || "Ateliê Sagrado"
+   });
+  }
+
+  setOrders(prevOrders => {
+   const updatedOrders = prevOrders.map(o => {
+    if (o.id === targetOrderId) {
+     let orderStatus: OrderStatus = o.status;
+     if (progress === 100) {
+      orderStatus = 'completed';
+     } else if (progress >= 85) {
+      orderStatus = 'finishing';
+     } else if (progress > 0 && (o.status === 'received' || o.status === 'approved')) {
+      orderStatus = 'production';
+     }
+     return {
+      ...o,
+      productionProgress: progress,
+      status: orderStatus,
+      timeline: [...o.timeline, ...timelineEventsToAdd]
+     };
+    }
+    return o;
+   });
+   saveToLocal('orders', updatedOrders);
+   return updatedOrders;
+  });
  };
 
  // FINANCIAL TRANSACTIONS CRUD
@@ -3012,99 +2218,114 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  // CONTAS A PAGAR, CONTAS A RECEBER E GATEWAY HANDLERS
  // ----------------------------------------------------
  const addPayable = async (payableData: Omit<AccountPayable, 'id' | 'createdAt'>) => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    let serverItems: AccountPayable[] | null = null;
    if (token) {
      try {
        const res = await fetch('/api/financial/payables', {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(payableData)
        });
        if (res.ok) {
          serverItems = await res.json();
        }
-     } catch (e) {
+     } catch {
        console.warn('API offline, saving payable locally');
      }
    }
 
    if (serverItems && Array.isArray(serverItems)) {
-     setPayables(prev => [...serverItems!, ...prev]);
-     saveToLocal('payables', [...serverItems, ...payables]);
+     setPayables(prev => {
+       const updated = [...serverItems!, ...prev];
+       saveToLocal('payables', updated);
+       return updated;
+     });
    } else {
      const count = Math.max(1, payableData.totalInstallments || 1);
-     const amount = Number(payableData.amount);
-     const instAmount = Math.round((amount / count) * 100) / 100;
+     const amount = roundCurrency(Math.max(0, safeNumber(payableData.amount, 0)));
+     const totalCents = Math.round(amount * 100);
+     const baseCents = Math.floor(totalCents / count);
+     const remainderCents = totalCents % count;
+     const baseDueIso = payableData.dueDate || payableData.issueDate || getTodayLocalIso();
      const newItems: AccountPayable[] = [];
-     const baseDate = new Date(payableData.dueDate || payableData.issueDate || new Date());
 
      for (let i = 1; i <= count; i++) {
-       const instDueDate = new Date(baseDate);
-       instDueDate.setMonth(instDueDate.getMonth() + (i - 1));
+       const instCents = baseCents + (i <= remainderCents ? 1 : 0);
        newItems.push({
          ...payableData,
          id: 'pay_' + Date.now() + '_' + i,
          tenantId: currentTenantId,
          description: count > 1 ? `${payableData.description} (${i}/${count})` : payableData.description,
-         amount: i === count ? Number((amount - (instAmount * (count - 1))).toFixed(2)) : instAmount,
+         amount: instCents / 100,
          paidAmount: 0,
          installmentNumber: i,
          totalInstallments: count,
          status: 'pending',
-         dueDate: instDueDate.toISOString().split('T')[0],
+         dueDate: addMonthsClamped(baseDueIso, i - 1),
          createdAt: new Date().toISOString()
        });
      }
-     const updated = [...newItems, ...payables];
-     setPayables(updated);
-     saveToLocal('payables', updated);
+     setPayables(prev => {
+       const updated = [...newItems, ...prev];
+       saveToLocal('payables', updated);
+       return updated;
+     });
    }
 
    addNotification("📋 Conta a Pagar Cadastrada", `Título "${payableData.description}" registrado com sucesso.`, "info");
  };
 
  const updatePayable = async (id: string, updatedFields: Partial<AccountPayable>) => {
-   const token = safeStorage.getItem('as_access_token');
-   if (token) {
+   if (getAuthToken()) {
      try {
        await fetch(`/api/financial/payables/${id}`, {
          method: 'PUT',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(updatedFields)
        });
-     } catch (e) {}
+     } catch {}
    }
-   const updated = payables.map(p => p.id === id ? { ...p, ...updatedFields } : p);
-   setPayables(updated);
-   saveToLocal('payables', updated);
+   setPayables(prev => {
+     const updated = prev.map(p => p.id === id ? { ...p, ...updatedFields } : p);
+     saveToLocal('payables', updated);
+     return updated;
+   });
  };
 
  const deletePayable = async (id: string) => {
-   try {
-     await fetch(`/api/financial/payables/${id}`, {
-       method: 'DELETE',
-       headers: getAuthHeaders()
-     });
-   } catch (e) {}
-   const updated = payables.filter(p => p.id !== id);
-   setPayables(updated);
-   saveToLocal('payables', updated);
+   if (getAuthToken()) {
+     try {
+       await fetch(`/api/financial/payables/${id}`, {
+         method: 'DELETE',
+         headers: getAuthHeaders()
+       });
+     } catch {}
+   }
+   setPayables(prev => {
+     const updated = prev.filter(p => p.id !== id);
+     saveToLocal('payables', updated);
+     return updated;
+   });
  };
 
  const settlePayable = async (id: string, paidAmount: number, paymentDate: string, paymentMethod: string, notes?: string): Promise<{ success: boolean; error?: string }> => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    if (token) {
      try {
        const res = await fetch(`/api/financial/payables/${id}/settle`, {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify({ paidAmount, paymentDate, paymentMethod, notes })
        });
        if (res.ok) {
          const data = await res.json();
-         setPayables(prev => prev.map(p => p.id === id ? { ...p, ...data.payable } : p));
-         const trRes = await fetch('/api/financial', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
+         setPayables(prev => {
+           const next = prev.map(p => p.id === id ? { ...p, ...data.payable } : p);
+           saveToLocal('payables', next);
+           return next;
+         });
+         const trRes = await fetch('/api/financial', { headers: getAuthHeaders() });
          if (trRes.ok) {
            const trData = await trRes.json();
            setTransactions(trData);
@@ -3120,26 +2341,29 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
    const target = payables.find(p => p.id === id);
    if (!target) return { success: false, error: 'Título não localizado.' };
-   const val = Number(paidAmount) || (target.amount - (target.paidAmount || 0));
-   const newPaidAmount = Number(((target.paidAmount || 0) + val).toFixed(2));
+   const val = safeNumber(paidAmount, 0) || roundCurrency(target.amount - (target.paidAmount || 0));
+   const newPaidAmount = roundCurrency((target.paidAmount || 0) + val);
    const newStatus = newPaidAmount >= target.amount ? 'paid' : 'partially_paid';
+   const settledDate = paymentDate || getTodayLocalIso();
 
-   const updatedPayables = payables.map(p => p.id === id ? {
-     ...p,
-     paidAmount: newPaidAmount,
-     status: newStatus as any,
-     paymentDate: paymentDate || new Date().toISOString().split('T')[0],
-     paymentMethod: paymentMethod || 'pix'
-   } : p);
-   setPayables(updatedPayables);
-   saveToLocal('payables', updatedPayables);
+   setPayables(prev => {
+     const updatedPayables = prev.map(p => p.id === id ? {
+       ...p,
+       paidAmount: newPaidAmount,
+       status: newStatus as any,
+       paymentDate: settledDate,
+       paymentMethod: paymentMethod || 'pix'
+     } : p);
+     saveToLocal('payables', updatedPayables);
+     return updatedPayables;
+   });
 
    addTransaction({
      type: 'expense',
      category: target.category || 'Contas a Pagar',
      contactName: target.supplierName,
      value: val,
-     date: paymentDate || new Date().toISOString().split('T')[0],
+     date: settledDate,
      paymentMethod: paymentMethod || 'Pix',
      notes: `Baixa de título #${target.description} - ${notes || 'Liquidação'}`.trim()
    });
@@ -3149,101 +2373,116 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const addReceivable = async (recData: Omit<AccountReceivable, 'id' | 'createdAt'>) => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    let serverItems: AccountReceivable[] | null = null;
    if (token) {
      try {
        const res = await fetch('/api/financial/receivables', {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(recData)
        });
        if (res.ok) {
          serverItems = await res.json();
        }
-     } catch (e) {
+     } catch {
        console.warn('API offline, saving receivable locally');
      }
    }
 
    if (serverItems && Array.isArray(serverItems)) {
-     setReceivables(prev => [...serverItems!, ...prev]);
-     saveToLocal('receivables', [...serverItems, ...receivables]);
+     setReceivables(prev => {
+       const updated = [...serverItems!, ...prev];
+       saveToLocal('receivables', updated);
+       return updated;
+     });
    } else {
      const count = Math.max(1, recData.totalInstallments || 1);
-     const amount = Number(recData.amount);
-     const instAmount = Math.round((amount / count) * 100) / 100;
+     const amount = roundCurrency(Math.max(0, safeNumber(recData.amount, 0)));
+     const totalCents = Math.round(amount * 100);
+     const baseCents = Math.floor(totalCents / count);
+     const remainderCents = totalCents % count;
+     const baseDueIso = recData.dueDate || recData.issueDate || getTodayLocalIso();
      const newItems: AccountReceivable[] = [];
-     const baseDate = new Date(recData.dueDate || recData.issueDate || new Date());
 
      for (let i = 1; i <= count; i++) {
-       const instDueDate = new Date(baseDate);
-       instDueDate.setMonth(instDueDate.getMonth() + (i - 1));
+       const instCents = baseCents + (i <= remainderCents ? 1 : 0);
        const instId = 'rec_' + Date.now() + '_' + i;
        newItems.push({
          ...recData,
          id: instId,
          tenantId: currentTenantId,
          description: count > 1 ? `${recData.description} (${i}/${count})` : recData.description,
-         amount: i === count ? Number((amount - (instAmount * (count - 1))).toFixed(2)) : instAmount,
+         amount: instCents / 100,
          receivedAmount: 0,
          installmentNumber: i,
          totalInstallments: count,
          status: 'pending',
-         dueDate: instDueDate.toISOString().split('T')[0],
+         dueDate: addMonthsClamped(baseDueIso, i - 1),
          paymentLink: `https://pay.ateliesagrado.com/c/${instId}`,
          createdAt: new Date().toISOString()
        });
      }
-     const updated = [...newItems, ...receivables];
-     setReceivables(updated);
-     saveToLocal('receivables', updated);
+     setReceivables(prev => {
+       const updated = [...newItems, ...prev];
+       saveToLocal('receivables', updated);
+       return updated;
+     });
    }
 
    addNotification("💰 Conta a Receber Cadastrada", `Título "${recData.description}" registrado com sucesso.`, "info");
  };
 
  const updateReceivable = async (id: string, updatedFields: Partial<AccountReceivable>) => {
-   const token = safeStorage.getItem('as_access_token');
-   if (token) {
+   if (getAuthToken()) {
      try {
        await fetch(`/api/financial/receivables/${id}`, {
          method: 'PUT',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(updatedFields)
        });
-     } catch (e) {}
+     } catch {}
    }
-   const updated = receivables.map(r => r.id === id ? { ...r, ...updatedFields } : r);
-   setReceivables(updated);
-   saveToLocal('receivables', updated);
+   setReceivables(prev => {
+     const updated = prev.map(r => r.id === id ? { ...r, ...updatedFields } : r);
+     saveToLocal('receivables', updated);
+     return updated;
+   });
  };
 
  const deleteReceivable = async (id: string) => {
-   try {
-     await fetch(`/api/financial/receivables/${id}`, {
-       method: 'DELETE',
-       headers: getAuthHeaders()
-     });
-   } catch (e) {}
-   const updated = receivables.filter(r => r.id !== id);
-   setReceivables(updated);
-   saveToLocal('receivables', updated);
+   if (getAuthToken()) {
+     try {
+       await fetch(`/api/financial/receivables/${id}`, {
+         method: 'DELETE',
+         headers: getAuthHeaders()
+       });
+     } catch {}
+   }
+   setReceivables(prev => {
+     const updated = prev.filter(r => r.id !== id);
+     saveToLocal('receivables', updated);
+     return updated;
+   });
  };
 
  const settleReceivable = async (id: string, receivedAmount: number, receiptDate: string, paymentMethod: string, notes?: string): Promise<{ success: boolean; error?: string }> => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    if (token) {
      try {
        const res = await fetch(`/api/financial/receivables/${id}/settle`, {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify({ receivedAmount, receiptDate, paymentMethod, notes })
        });
        if (res.ok) {
          const data = await res.json();
-         setReceivables(prev => prev.map(r => r.id === id ? { ...r, ...data.receivable } : r));
-         const trRes = await fetch('/api/financial', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
+         setReceivables(prev => {
+           const next = prev.map(r => r.id === id ? { ...r, ...data.receivable } : r);
+           saveToLocal('receivables', next);
+           return next;
+         });
+         const trRes = await fetch('/api/financial', { headers: getAuthHeaders() });
          if (trRes.ok) {
            const trData = await trRes.json();
            setTransactions(trData);
@@ -3259,26 +2498,29 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
    const target = receivables.find(r => r.id === id);
    if (!target) return { success: false, error: 'Título não localizado.' };
-   const val = Number(receivedAmount) || (target.amount - (target.receivedAmount || 0));
-   const newReceived = Number(((target.receivedAmount || 0) + val).toFixed(2));
+   const val = safeNumber(receivedAmount, 0) || roundCurrency(target.amount - (target.receivedAmount || 0));
+   const newReceived = roundCurrency((target.receivedAmount || 0) + val);
    const newStatus = newReceived >= target.amount ? 'received' : 'partially_received';
+   const settledDate = receiptDate || getTodayLocalIso();
 
-   const updatedReceivables = receivables.map(r => r.id === id ? {
-     ...r,
-     receivedAmount: newReceived,
-     status: newStatus as any,
-     receiptDate: receiptDate || new Date().toISOString().split('T')[0],
-     paymentMethod: paymentMethod || 'pix'
-   } : r);
-   setReceivables(updatedReceivables);
-   saveToLocal('receivables', updatedReceivables);
+   setReceivables(prev => {
+     const updatedReceivables = prev.map(r => r.id === id ? {
+       ...r,
+       receivedAmount: newReceived,
+       status: newStatus as any,
+       receiptDate: settledDate,
+       paymentMethod: paymentMethod || 'pix'
+     } : r);
+     saveToLocal('receivables', updatedReceivables);
+     return updatedReceivables;
+   });
 
    addTransaction({
      type: 'income',
      category: target.category || 'Contas a Receber',
      contactName: target.clientName,
      value: val,
-     date: receiptDate || new Date().toISOString().split('T')[0],
+     date: settledDate,
      paymentMethod: paymentMethod || 'Pix',
      notes: `Recebimento #${target.description} - ${notes || 'Liquidação'}`.trim()
    });
@@ -3288,18 +2530,21 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const createPaymentCheckout = async (params: { receivableId?: string; orderId?: string; customerName: string; customerDocument?: string; amount: number; method: 'pix' | 'credit_card' | 'bank_slip'; installments?: number }): Promise<OnlinePaymentCharge> => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    if (token) {
      try {
        const res = await fetch('/api/financial/gateway/checkout', {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(params)
        });
        if (res.ok) {
          const charge: OnlinePaymentCharge = await res.json();
-         setPaymentCharges(prev => [charge, ...prev]);
-         saveToLocal('payment_charges', [charge, ...paymentCharges]);
+         setPaymentCharges(prev => {
+           const next = [charge, ...prev];
+           saveToLocal('payment_charges', next);
+           return next;
+         });
          return charge;
        }
      } catch (e) {
@@ -3329,8 +2574,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
      createdAt: new Date().toISOString()
    };
 
-   setPaymentCharges(prev => [charge, ...prev]);
-   saveToLocal('payment_charges', [charge, ...paymentCharges]);
+   setPaymentCharges(prev => {
+     const next = [charge, ...prev];
+     saveToLocal('payment_charges', next);
+     return next;
+   });
    return charge;
  };
 
@@ -3347,14 +2595,25 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
        })
      });
      if (res.ok) {
-       const token = safeStorage.getItem('as_access_token');
-       if (token) {
-         const recRes = await fetch('/api/financial/receivables', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
-         if (recRes.ok) setReceivables(await recRes.json());
-         const trRes = await fetch('/api/financial', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
-         if (trRes.ok) setTransactions(await trRes.json());
+       if (getAuthToken()) {
+         const recRes = await fetch('/api/financial/receivables', { headers: getAuthHeaders() });
+         if (recRes.ok) {
+           const recData = await recRes.json();
+           setReceivables(recData);
+           saveToLocal('receivables', recData);
+         }
+         const trRes = await fetch('/api/financial', { headers: getAuthHeaders() });
+         if (trRes.ok) {
+           const trData = await trRes.json();
+           setTransactions(trData);
+           saveToLocal('transactions', trData);
+         }
        }
-       setPaymentCharges(prev => prev.map(c => c.id === chargeId ? { ...c, status: 'paid', paidAt: new Date().toISOString() } : c));
+       setPaymentCharges(prev => {
+         const next = prev.map(c => c.id === chargeId ? { ...c, status: 'paid' as const, paidAt: new Date().toISOString() } : c);
+         saveToLocal('payment_charges', next);
+         return next;
+       });
        addNotification("✅ Pagamento Confirmado", `A cobrança #${chargeId} foi liquidada com sucesso via Webhook do gateway.`, "success");
        return true;
      }
@@ -3365,18 +2624,26 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const refundCharge = async (chargeId: string, reason?: string): Promise<boolean> => {
-   const token = safeStorage.getItem('as_access_token');
+   const token = getAuthToken();
    if (token) {
      try {
        const res = await fetch('/api/financial/gateway/refund', {
          method: 'POST',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify({ chargeId, reason })
        });
        if (res.ok) {
-         const trRes = await fetch('/api/financial', { headers: { 'Authorization': `Bearer ${token}`, 'x-tenant-id': currentTenantId } });
-         if (trRes.ok) setTransactions(await trRes.json());
-         setPaymentCharges(prev => prev.map(c => c.id === chargeId ? { ...c, status: 'refunded', refundedAt: new Date().toISOString(), refundReason: reason } : c));
+         const trRes = await fetch('/api/financial', { headers: getAuthHeaders() });
+         if (trRes.ok) {
+           const trData = await trRes.json();
+           setTransactions(trData);
+           saveToLocal('transactions', trData);
+         }
+         setPaymentCharges(prev => {
+           const next = prev.map(c => c.id === chargeId ? { ...c, status: 'refunded' as const, refundedAt: new Date().toISOString(), refundReason: reason } : c);
+           saveToLocal('payment_charges', next);
+           return next;
+         });
          addNotification("↩️ Estorno Efetuado", `Cobrança #${chargeId} foi reembolsada e gerou lançamento de estorno no extrato.`, "info");
          return true;
        }
@@ -3388,12 +2655,11 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const updatePaymentConfig = async (configData: Partial<OnlinePaymentConfig>) => {
-   const token = safeStorage.getItem('as_access_token');
-   if (token) {
+   if (getAuthToken()) {
      try {
        const res = await fetch('/api/financial/gateway/config', {
          method: 'PUT',
-         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json', 'x-tenant-id': currentTenantId },
+         headers: getAuthHeaders(),
          body: JSON.stringify(configData)
        });
        if (res.ok) {
@@ -3413,13 +2679,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  };
 
  const exportFinancialReport = async (type: 'transactions' | 'payables' | 'receivables' | 'cashflow'): Promise<{ success: boolean; filename?: string; error?: string }> => {
-   const token = safeStorage.getItem('as_access_token');
    try {
      const res = await fetch(`/api/financial/export?type=${type}`, {
-       headers: {
-         'Authorization': `Bearer ${token}`,
-         'x-tenant-id': currentTenantId
-       }
+       headers: getAuthHeaders()
      });
      if (!res.ok) {
        return { success: false, error: 'Falha ao gerar relatório no servidor.' };
@@ -3490,18 +2752,17 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
  }
 
  // Persistir no servidor
- const token = safeStorage.getItem('as_access_token') || safeStorage.getItem('as_jwt');
- if (token) {
+ if (getAuthToken()) {
    fetch('/api/settings', {
      method: 'PUT',
-     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+     headers: getAuthHeaders(),
      body: JSON.stringify(updated)
    }).catch(() => {});
 
    if (currentTenantId) {
      fetch(`/api/tenants/${currentTenantId}`, {
        method: 'PUT',
-       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+       headers: getAuthHeaders(),
        body: JSON.stringify({
          name: atelierBrandName,
          nomeFantasia: updatedFields.nomeFantasia,
@@ -3545,8 +2806,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
    if (!q.isDeleted && (q.status === 'pending' || q.status === 'analysis' || q.status === 'approved')) {
     q.items.forEach(qi => {
      const prod = productMap.get(qi.productId);
-     if (prod?.composition) {
-      prod.composition.forEach(comp => {
+     const composition = qi.customComposition || prod?.composition;
+     if (composition) {
+      composition.forEach(comp => {
        const current = reservedMap.get(comp.materialId) || 0;
        reservedMap.set(comp.materialId, current + (comp.quantity * qi.quantity));
       });
@@ -3623,13 +2885,9 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  const scanReceipt = async (imageBase64: string): Promise<{ success: boolean; data?: ReceiptOcrData; error?: string }> => {
   try {
-   const token = safeStorage.getItem('as_jwt');
    const res = await fetch('/api/ocr/receipt', {
     method: 'POST',
-    headers: {
-     'Content-Type': 'application/json',
-     'Authorization': token ? `Bearer ${token}` : ''
-    },
+    headers: getAuthHeaders(),
     body: JSON.stringify({ imageBase64 })
    });
    const data = await res.json();
@@ -3650,22 +2908,18 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
 
  const importFinancialFile = async (fileType: 'csv' | 'ofx' | 'xlsx', fileContent: string): Promise<{ success: boolean; count?: number; error?: string }> => {
   try {
-   const token = safeStorage.getItem('as_jwt');
    const res = await fetch('/api/financial/import', {
     method: 'POST',
-    headers: {
-     'Content-Type': 'application/json',
-     'Authorization': token ? `Bearer ${token}` : ''
-    },
+    headers: getAuthHeaders(),
     body: JSON.stringify({ fileType, fileContent })
    });
    const data = await res.json();
    if (!res.ok) throw new Error(data.message || 'Erro ao importar arquivo financeiro.');
    
    // Reload financial transactions to keep in sync if backend is active
-   if (token) {
+   if (getAuthToken()) {
     const resTrans = await fetch('/api/financial', {
-     headers: { 'Authorization': `Bearer ${token}` }
+     headers: getAuthHeaders()
     });
     if (resTrans.ok) {
      const transList = await resTrans.json();
@@ -3736,10 +2990,10 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     try {
       await fetch('/api/tenants', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(newTenant.id),
         body: JSON.stringify(newTenant)
       });
-    } catch (e) {}
+    } catch {}
     return newTenant;
   };
 
@@ -3751,10 +3005,10 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     try {
       await fetch(`/api/tenants/${id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders(id),
         body: JSON.stringify(partial)
       });
-    } catch (e) {}
+    } catch {}
     return updated;
   };
 
@@ -3967,17 +3221,19 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   };
 
   const syncAllData = () => {
-    const loadLatest = <T,>(key: string): T[] => {
+    const loadLatest = <T,>(key: string, fallback: T[] = []): T[] => {
       const stored = safeStorage.getItem(`as_${key}`);
       if (stored) {
         try {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed)) return parsed;
-        } catch (e) {}
+        } catch {}
       }
-      return [];
+      return fallback;
     };
 
+    setTenants(loadLatest('tenants', initialTenants));
+    setAteliers(loadLatest('ateliers', initialAteliers));
     setClients(loadLatest('clients'));
     setInventory(loadLatest('inventory'));
     setProducts(loadLatest('products'));
@@ -3985,10 +3241,20 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
     setOrders(loadLatest('orders'));
     setProductionTasks(loadLatest('production_tasks'));
     setTransactions(loadLatest('transactions'));
+    setPayables(loadLatest('payables'));
+    setReceivables(loadLatest('receivables'));
+    setPaymentCharges(loadLatest('payment_charges'));
     setAgendaActivities(loadLatest('agenda_activities'));
     setAuditLogs(loadLatest('audit_logs'));
     setUsers(loadLatest('users'));
     setNotifications(loadLatest('notifications'));
+
+    const storedPayConfig = safeStorage.getItem('as_payment_config');
+    if (storedPayConfig) {
+      try {
+        setPaymentConfig(JSON.parse(storedPayConfig));
+      } catch {}
+    }
 
     const storedSettings = safeStorage.getItem('as_settings');
     if (storedSettings) {
@@ -3996,8 +3262,15 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
         const loadedSettings = JSON.parse(storedSettings);
         loadedSettings.theme = 'light';
         setSettings(loadedSettings);
-      } catch (e) {}
+      } catch {}
     }
+
+    pushStudioSync({
+      inventory: loadLatest('inventory'),
+      products: loadLatest('products'),
+      quotes: loadLatest('quotes'),
+      clients: loadLatest('clients'),
+    });
   };
 
  const resetSystem = () => {
@@ -4009,65 +3282,70 @@ export const DbProvider: React.FC<{ children: React.ReactNode }> = ({ children }
   window.location.reload();
  };
 
- // Filtered by currentTenantId for complete multi-tenant isolation
+ // Strict multi-tenant isolation: untagged legacy records belong only to the primary default tenant
+ const belongsToTenant = (recordTenantId?: string): boolean => {
+  if (recordTenantId) return recordTenantId === currentTenantId;
+  return currentTenantId === 'tenant_atelie_sagrado';
+ };
+
  const scopedClients = React.useMemo(() => {
-  return clients.filter(c => !c.tenantId || c.tenantId === currentTenantId);
+  return clients.filter(c => belongsToTenant(c.tenantId));
  }, [clients, currentTenantId]);
 
  const scopedInventory = React.useMemo(() => {
-  return inventoryWithReserved.filter(i => !i.tenantId || i.tenantId === currentTenantId);
+  return inventoryWithReserved.filter(i => belongsToTenant(i.tenantId));
  }, [inventoryWithReserved, currentTenantId]);
 
  const scopedProducts = React.useMemo(() => {
-  return products.filter(p => !p.tenantId || p.tenantId === currentTenantId);
+  return products.filter(p => belongsToTenant(p.tenantId));
  }, [products, currentTenantId]);
 
  const scopedQuotes = React.useMemo(() => {
-  return quotes.filter(q => !q.tenantId || q.tenantId === currentTenantId);
+  return quotes.filter(q => belongsToTenant(q.tenantId));
  }, [quotes, currentTenantId]);
 
  const scopedOrders = React.useMemo(() => {
-  return orders.filter(o => !o.tenantId || o.tenantId === currentTenantId);
+  return orders.filter(o => belongsToTenant(o.tenantId));
  }, [orders, currentTenantId]);
 
  const scopedProductionTasks = React.useMemo(() => {
-  return productionTasks.filter(t => !t.tenantId || t.tenantId === currentTenantId);
+  return productionTasks.filter(t => belongsToTenant(t.tenantId));
  }, [productionTasks, currentTenantId]);
 
  const scopedTransactions = React.useMemo(() => {
-  return transactions.filter(t => !t.tenantId || t.tenantId === currentTenantId);
+  return transactions.filter(t => belongsToTenant(t.tenantId));
  }, [transactions, currentTenantId]);
 
  const scopedUsers = React.useMemo(() => {
-  return users.filter(u => !u.tenantId || u.tenantId === currentTenantId);
+  return users.filter(u => belongsToTenant(u.tenantId));
  }, [users, currentTenantId]);
 
  const scopedAgendaActivities = React.useMemo(() => {
-  return agendaActivities.filter(a => !a.tenantId || a.tenantId === currentTenantId);
+  return agendaActivities.filter(a => belongsToTenant(a.tenantId));
  }, [agendaActivities, currentTenantId]);
 
  const scopedAuditLogs = React.useMemo(() => {
-  return auditLogs.filter(l => !l.tenantId || l.tenantId === currentTenantId);
+  return auditLogs.filter(l => belongsToTenant(l.tenantId));
  }, [auditLogs, currentTenantId]);
 
  const scopedNotifications = React.useMemo(() => {
-  return notifications.filter(n => !n.tenantId || n.tenantId === currentTenantId);
+  return notifications.filter(n => belongsToTenant(n.tenantId));
  }, [notifications, currentTenantId]);
 
  const scopedPayables = React.useMemo(() => {
-  return payables.filter(p => !p.isDeleted && (!p.tenantId || p.tenantId === currentTenantId));
+  return payables.filter(p => !p.isDeleted && belongsToTenant(p.tenantId));
  }, [payables, currentTenantId]);
 
  const scopedReceivables = React.useMemo(() => {
-  return receivables.filter(r => !r.isDeleted && (!r.tenantId || r.tenantId === currentTenantId));
+  return receivables.filter(r => !r.isDeleted && belongsToTenant(r.tenantId));
  }, [receivables, currentTenantId]);
 
  const scopedPaymentCharges = React.useMemo(() => {
-  return paymentCharges.filter(c => !c.tenantId || c.tenantId === currentTenantId);
+  return paymentCharges.filter(c => belongsToTenant(c.tenantId));
  }, [paymentCharges, currentTenantId]);
 
  const scopedAteliers = React.useMemo(() => {
-  return ateliers.filter(a => !a.organizationId || a.organizationId === currentTenantId);
+  return ateliers.filter(a => belongsToTenant(a.organizationId));
  }, [ateliers, currentTenantId]);
 
  const contextValue = React.useMemo<DbContextType>(() => ({

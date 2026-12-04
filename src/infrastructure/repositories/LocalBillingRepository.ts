@@ -1,6 +1,7 @@
 import { IBillingRepository } from '../../domain/repositories/IBillingRepository';
 import { BillingInvoice, PaymentMethod } from '../../domain/types/auth';
 import { safeStorage } from '../../utils/storage';
+import { addDaysLocal, getTodayLocalIso } from '../../utils/date';
 
 const INVOICES_KEY = 'as_billing_invoices';
 const PAYMENT_METHODS_KEY = 'as_payment_methods';
@@ -26,7 +27,7 @@ export class LocalBillingRepository implements IBillingRepository {
       {
         id: 'inv_' + Date.now(),
         number: `FAT-${new Date().getFullYear()}-001`,
-        date: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        date: addDaysLocal(getTodayLocalIso(), -5),
         amount: 49.90,
         status: 'paid',
         planName: 'Plano Ateliê Sagrado (30 dias)',

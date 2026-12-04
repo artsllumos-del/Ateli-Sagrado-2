@@ -10,6 +10,8 @@ import {
   safeNumber,
   safeDiv,
   clamp,
+  parseLocalizedNumber,
+  parseCsvLine,
   calculateItemTotal,
   calculateOrderTotals,
   calculateInstallments,
@@ -18,6 +20,11 @@ import {
   calculatePaymentMethodPricing,
   validateDiscount
 } from '../src/utils/finance.ts';
+import {
+  addMonthsClamped,
+  formatDateBR,
+  isDateOverdue
+} from '../src/utils/date.ts';
 
 let passed = 0;
 let failed = 0;
@@ -46,6 +53,12 @@ assert(safeNumber(undefined, 5) === 5, 'safeNumber undefined with fallback');
 assert(safeNumber('', 0) === 0, 'safeNumber empty string');
 assert(safeNumber('123.45') === 123.45, 'safeNumber dot decimal string');
 assert(safeNumber('123,45') === 123.45, 'safeNumber comma decimal string (pt-BR)');
+assert(parseLocalizedNumber('R$ 1.234,56') === 1234.56, 'parseLocalizedNumber Brazilian currency (1.234,56)');
+assert(parseLocalizedNumber('-R$ 987,65') === -987.65, 'parseLocalizedNumber negative BRL currency');
+assert(parseLocalizedNumber('1,234.56') === 1234.56, 'parseLocalizedNumber US currency (1,234.56)');
+
+const csvFields = parseCsvLine('15/02/2026;"Fornecedor A, Ltda";"R$ 1.234,56"');
+assert(csvFields.length === 3 && csvFields[1] === 'Fornecedor A, Ltda' && parseLocalizedNumber(csvFields[2]) === 1234.56, 'parseCsvLine preserves quoted delimiters and decimals');
 
 assert(safeDiv(10, 0, 0) === 0, 'safeDiv division by zero guard');
 assert(safeDiv(0, 0, 0) === 0, 'safeDiv 0 / 0');
@@ -70,8 +83,6 @@ const normalOrder = calculateOrderTotals({
   discount: 10,
   shipping: 20
 });
-// Subtotal = (2 * 50) + (3 * 33.33) = 100 + 99.99 = 199.99
-// Total = 199.99 - 10 + 20 = 209.99
 assert(normalOrder.subtotal === 199.99, 'Subtotal decimal precision (199.99)');
 assert(normalOrder.total === 209.99, 'Total with discount and shipping (209.99)');
 
@@ -127,9 +138,7 @@ assert(split3[2].value === 33.33, 'Third installment (33.33)');
 const sum3 = roundCurrency(split3.reduce((s, i) => s + i.value, 0));
 assert(sum3 === 100.00, `Sum of 3 installments equals exactly 100.00 (got ${sum3})`);
 
-// Case: R$ 100 in 6 installments -> 100 / 6 = 16.6666...
-// 10000 cents / 6 = 1666 cents each, remainder 4 cents
-// First 4 installments get 16.67, remaining 2 get 16.66
+// Case: R$ 100 in 6 installments
 const split6 = calculateInstallments(100, 6);
 const sum6 = roundCurrency(split6.reduce((s, i) => s + i.value, 0));
 assert(sum6 === 100.00, `Sum of 6 installments equals exactly 100.00 (got ${sum6})`);
@@ -145,40 +154,37 @@ assert(splitZero.reduce((s, i) => s + i.value, 0) === 0, 'Zero amount produces z
 
 console.log('\n--- 4. INVENTORY & WEIGHTED AVERAGE COST (CMP) ---');
 
-// Case: 10 units @ R$ 2.00 + 10 units @ R$ 4.00 -> 20 units @ R$ 3.00
 const cmp1 = calculateWeightedAverageCost(10, 2.00, 10, 4.00);
 assert(cmp1 === 3.00, `Weighted average cost: (10*2 + 10*4)/20 = 3.00 (got ${cmp1})`);
 
-// Case: 0 existing stock + 5 incoming @ R$ 15.50
 const cmpInitial = calculateWeightedAverageCost(0, 0, 5, 15.50);
 assert(cmpInitial === 15.50, `Initial purchase average cost: 15.50 (got ${cmpInitial})`);
 
-// Case: Stock deficit (MRP)
 const deficit1 = calculatePurchaseNeed(10, 5, 20, 2.50);
-// Target = 20 (required) + 5 (min) = 25. Available = 10. Shortfall = 15.
 assert(deficit1.shortfall === 15, `Shortfall calculated: 15 units (got ${deficit1.shortfall})`);
 assert(deficit1.totalCost === 37.50, `Shortfall total cost: 15 * 2.50 = 37.50 (got ${deficit1.totalCost})`);
 assert(deficit1.status === 'critical', 'Deficit status is critical when available < required');
 
 console.log('\n--- 5. PRICING & PAYMENT METHOD MARGINS ---');
 
-// Case: Selling price R$ 100, manufacturing cost R$ 50, Marketplace fee 18%
-// Intermediary fee is on SELLING price: 100 * 0.18 = 18.00
-// Cost with fee: 50 + 18 = 68.00
-// Net profit: 100 - 68 = 32.00
-// Net margin: 32 / 100 = 32%
 const pricingMkt = calculatePaymentMethodPricing(100, 50, 18, 100);
 assert(pricingMkt.feeAmount === 18.00, `Marketplace fee on R$ 100 is R$ 18.00 (got ${pricingMkt.feeAmount})`);
 assert(pricingMkt.totalCostWithFee === 68.00, `Total cost with fee is R$ 68.00 (got ${pricingMkt.totalCostWithFee})`);
 assert(pricingMkt.netProfit === 32.00, `Net profit is R$ 32.00 (got ${pricingMkt.netProfit})`);
 assert(pricingMkt.marginPercent === 32.00, `Net margin is 32% (got ${pricingMkt.marginPercent}%)`);
 
-// Case: Auto pass-on fees
-// Base price R$ 100, fee 10%. Passed on price = 100 / (1 - 0.1) = 111.11
 const pricingPass = calculatePaymentMethodPricing(100, 50, 10, undefined, true);
 assert(pricingPass.finalPrice === 111.11, `Passed on price is R$ 111.11 (got ${pricingPass.finalPrice})`);
-// Fee = 111.11 * 0.1 = 11.11. Net revenue = 100.00. Cost = 50.00. Net profit = 50.00!
 assert(pricingPass.netProfit === 50.00, `Net profit is preserved at R$ 50.00 (got ${pricingPass.netProfit})`);
+
+console.log('\n--- 6. TIMEZONE-SAFE DATE & MONTH CLAMPING ---');
+
+assert(addMonthsClamped('2026-01-31', 1) === '2026-02-28', 'Jan 31 + 1 month clamps to Feb 28 (non-leap year)');
+assert(addMonthsClamped('2024-01-31', 1) === '2024-02-29', 'Jan 31 + 1 month clamps to Feb 29 (leap year)');
+assert(addMonthsClamped('2026-01-31', 2) === '2026-03-31', 'Jan 31 + 2 months returns Mar 31');
+assert(formatDateBR('2026-03-01') === '01/03/2026', 'formatDateBR preserves exact day without UTC offset');
+assert(isDateOverdue('2026-03-01', '2026-03-01') === false, 'Due date equal to today is not overdue');
+assert(isDateOverdue('2026-02-28', '2026-03-01') === true, 'Due date prior to today is overdue');
 
 console.log(`\n========================================`);
 console.log(`TEST SUMMARY: ${passed} PASSED, ${failed} FAILED`);

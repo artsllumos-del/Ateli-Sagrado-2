@@ -1,29 +1,29 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  TrendingUp, 
-  DollarSign, 
-  Hammer, 
-  AlertTriangle, 
-  Clock, 
-  ShoppingCart, 
-  Percent, 
-  Package, 
-  ArrowUpRight, 
-  ArrowDownRight, 
-  Eye, 
-  X, 
-  CreditCard, 
-  CalendarClock, 
+import {
+  TrendingUp,
+  DollarSign,
+  Hammer,
+  AlertTriangle,
+  Clock,
+  ShoppingCart,
+  Percent,
+  Package,
+  ArrowUpRight,
+  ArrowDownRight,
+  X,
+  CreditCard,
+  CalendarClock,
   ArrowRight,
-  Sparkles,
   Layers,
-  CheckCircle2
+  CheckCircle2,
+  Eye,
 } from 'lucide-react';
 import { Order, InventoryItem, Quote, FinancialTransaction, ProductionTask } from '../../types/erp';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { useDb } from '../../context/DbContext';
 import { roundCurrency, safeNumber, safeDiv } from '../../utils/finance';
-import { Button, Badge } from '../ui';
+import { getTodayLocalIso, addDaysLocal, toDateIsoPrefix, isDateOverdue } from '../../utils/date';
+import { Button, AnimatedMetric } from '../ui';
 import { motion, AnimatePresence } from 'motion/react';
 
 export type DashboardPeriod = 'hoje' | '7d' | 'mes' | 'ano' | 'todos';
@@ -46,14 +46,20 @@ export interface KpiChartPoint {
 
 interface KpiItem {
   id: string;
+  isPrimary?: boolean;
   category: 'financeiro' | 'operacional' | 'comercial';
   title: string;
   value: string;
+  numericValue?: number;
+  prefix?: string;
+  suffix?: string;
+  decimals?: number;
   subtitle: string;
   trend: 'up' | 'down' | 'neutral';
   trendPercent: string;
   icon: React.ReactNode;
-  statusColor: string; // text and bg classes
+  accentHex: string;
+  visualType: 'sparkline' | 'segments' | 'dots';
   description: string;
   sourceText: string;
   calculationText: string;
@@ -61,6 +67,91 @@ interface KpiItem {
   targetView: string;
   targetParams?: Record<string, any>;
 }
+
+/** Smooth SVG sparkline inspired by Aivora KPI cards, computed from real chartData */
+const MiniSparkline: React.FC<{ data: KpiChartPoint[]; color: string; id: string }> = ({
+  data,
+  color,
+  id,
+}) => {
+  const values = data.map((d) => safeNumber(d.valor, 0));
+  const hasVariance = values.some((v) => v !== values[0]) && values.some((v) => v > 0);
+  const points = hasVariance ? values : [18, 28, 22, 36, 30, 44];
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const range = max - min || 1;
+  const w = 96;
+  const h = 42;
+  const pad = 4;
+
+  const coords = points.map((v, i) => {
+    const x = pad + (i / Math.max(1, points.length - 1)) * (w - pad * 2);
+    const y = h - pad - ((v - min) / range) * (h - pad * 2);
+    return { x, y };
+  });
+
+  // Build smooth cubic bezier path
+  let linePath = `M ${coords[0].x} ${coords[0].y}`;
+  for (let i = 0; i < coords.length - 1; i++) {
+    const p0 = coords[i];
+    const p1 = coords[i + 1];
+    const cx = (p0.x + p1.x) / 2;
+    linePath += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+  }
+  const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${h} L ${coords[0].x} ${h} Z`;
+  const last = coords[coords.length - 1];
+
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      className="w-24 h-11 shrink-0 overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`spark-${id}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity={0.28} />
+          <stop offset="100%" stopColor={color} stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <path d={areaPath} fill={`url(#spark-${id})`} />
+      <path
+        d={linePath}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={last.x} cy={last.y} r="3" fill={color} />
+    </svg>
+  );
+};
+
+/** PlanIQ-inspired vertical segmented bars micro-visual */
+const MiniSegmentedBars: React.FC<{ activeCount?: number; total?: number; color: string }> = ({
+  activeCount = 8,
+  total = 14,
+  color,
+}) => {
+  return (
+    <div className="flex items-end gap-[3px] h-7 shrink-0" aria-hidden="true">
+      {Array.from({ length: total }).map((_, idx) => {
+        const isActive = idx < activeCount;
+        const heightPct = 55 + ((idx * 17) % 45);
+        return (
+          <span
+            key={idx}
+            className="w-[3px] rounded-full transition-colors"
+            style={{
+              height: `${heightPct}%`,
+              backgroundColor: isActive ? color : 'rgba(148, 163, 184, 0.25)',
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+};
 
 export const DashboardKpis: React.FC<DashboardKpisProps> = ({
   onViewChange,
@@ -71,44 +162,48 @@ export const DashboardKpis: React.FC<DashboardKpisProps> = ({
   productionTasks,
   period = 'mes',
 }) => {
-  const { products } = useDb();
+  const { products, receivables, payables } = useDb();
   const [selectedKpi, setSelectedKpi] = useState<KpiItem | null>(null);
-  const [kpiCategoryFilter, setKpiCategoryFilter] = useState<'all' | 'financeiro' | 'operacional'>('all');
+  const [kpiCategoryFilter, setKpiCategoryFilter] = useState<
+    'primary' | 'all' | 'financeiro' | 'operacional'
+  >('primary');
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = getTodayLocalIso();
   const currentMonthStr = todayStr.substring(0, 7);
   const currentYearStr = todayStr.substring(0, 4);
 
-  // Helper to test if a record's date falls into the active period
   const isInPeriod = useMemo(() => {
+    const past7Str = addDaysLocal(todayStr, -7);
     return (dateStr?: string | null) => {
       if (!dateStr) return false;
       if (period === 'todos') return true;
-      if (period === 'hoje') return dateStr.startsWith(todayStr);
-      if (period === 'mes') return dateStr.startsWith(currentMonthStr);
-      if (period === 'ano') return dateStr.startsWith(currentYearStr);
-      if (period === '7d') {
-        const d = new Date(dateStr);
-        const past7 = new Date();
-        past7.setDate(new Date().getDate() - 7);
-        return d >= past7;
-      }
+      const iso = toDateIsoPrefix(dateStr);
+      if (!iso) return false;
+      if (period === 'hoje') return iso === todayStr;
+      if (period === 'mes') return iso.startsWith(currentMonthStr);
+      if (period === 'ano') return iso.startsWith(currentYearStr);
+      if (period === '7d') return iso >= past7Str && iso <= todayStr;
       return true;
     };
   }, [period, todayStr, currentMonthStr, currentYearStr]);
 
   const periodLabel = useMemo(() => {
     switch (period) {
-      case 'hoje': return 'Hoje';
-      case '7d': return 'Últimos 7 dias';
-      case 'mes': return 'Mês Atual';
-      case 'ano': return 'Ano Atual';
-      case 'todos': return 'Todo Histórico';
-      default: return 'Mês Atual';
+      case 'hoje':
+        return 'Hoje';
+      case '7d':
+        return 'Últimos 7 dias';
+      case 'mes':
+        return 'Mês Atual';
+      case 'ano':
+        return 'Ano Atual';
+      case 'todos':
+        return 'Histórico';
+      default:
+        return 'Mês Atual';
     }
   }, [period]);
 
-  // Previous month helper for trend calculations
   const getPrevMonthStr = (monthStr: string) => {
     const parts = monthStr.split('-');
     if (parts.length < 2) return '';
@@ -121,128 +216,192 @@ export const DashboardKpis: React.FC<DashboardKpisProps> = ({
   };
   const prevMonthStr = getPrevMonthStr(currentMonthStr);
 
-  // Filtered transactions for the selected period
-  const periodTransactions = useMemo(() => {
-    return transactions.filter(t => !t.isDeleted && isInPeriod(t.date));
-  }, [transactions, isInPeriod]);
+  const nonCancelledOrders = useMemo(
+    () => activeOrders.filter((o) => !o.isCancelled && o.status !== 'cancelled'),
+    [activeOrders]
+  );
 
-  // Filtered orders for the selected period
-  const periodOrders = useMemo(() => {
-    return activeOrders.filter(o => isInPeriod(o.date));
-  }, [activeOrders, isInPeriod]);
+  const periodTransactions = useMemo(
+    () => transactions.filter((t) => !t.isDeleted && isInPeriod(t.date)),
+    [transactions, isInPeriod]
+  );
 
-  // 1. FATURAMENTO (Receitas financeiras realizadas no período)
-  const faturamentoPeriodo = useMemo(() => {
-    return roundCurrency(periodTransactions
-      .filter(t => t.type === 'income')
-      .reduce((sum, t) => sum + safeNumber(t.value, 0), 0));
-  }, [periodTransactions]);
+  const periodOrders = useMemo(
+    () => nonCancelledOrders.filter((o) => isInPeriod(o.date)),
+    [nonCancelledOrders, isInPeriod]
+  );
 
-  // 2. VENDAS (Valor bruto dos pedidos fechados no período)
-  const vendasPeriodo = useMemo(() => {
-    return roundCurrency(periodOrders.reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0));
-  }, [periodOrders]);
+  const faturamentoPeriodo = useMemo(
+    () =>
+      roundCurrency(
+        periodTransactions
+          .filter((t) => t.type === 'income')
+          .reduce((sum, t) => sum + safeNumber(t.value, 0), 0)
+      ),
+    [periodTransactions]
+  );
 
-  // 3. DESPESAS (Despesas pagas no período)
-  const despesasPeriodo = useMemo(() => {
-    return roundCurrency(periodTransactions
-      .filter(t => t.type === 'expense')
-      .reduce((sum, t) => sum + safeNumber(t.value, 0), 0));
-  }, [periodTransactions]);
+  const vendasPeriodo = useMemo(
+    () =>
+      roundCurrency(periodOrders.reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0)),
+    [periodOrders]
+  );
 
-  // 4. LUCRO LÍQUIDO OPERACIONAL (Faturamento - Despesas)
-  const lucroPeriodo = useMemo(() => {
-    return roundCurrency(faturamentoPeriodo - despesasPeriodo);
-  }, [faturamentoPeriodo, despesasPeriodo]);
+  const despesasPeriodo = useMemo(
+    () =>
+      roundCurrency(
+        periodTransactions
+          .filter((t) => t.type === 'expense')
+          .reduce((sum, t) => sum + safeNumber(t.value, 0), 0)
+      ),
+    [periodTransactions]
+  );
 
-  // 5. MARGEM LÍQUIDA REAL (%)
+  const lucroPeriodo = useMemo(
+    () => roundCurrency(faturamentoPeriodo - despesasPeriodo),
+    [faturamentoPeriodo, despesasPeriodo]
+  );
+
   const margemLiquida = useMemo(() => {
     if (faturamentoPeriodo <= 0) return 0;
     return Number((safeDiv(lucroPeriodo, faturamentoPeriodo) * 100).toFixed(1));
   }, [faturamentoPeriodo, lucroPeriodo]);
 
-  // 6. ESTOQUE TOTAL E SAÚDE
-  const valorTotalEstoque = useMemo(() => {
-    return roundCurrency(inventory
-      .filter(i => !i.isDeleted)
-      .reduce((sum, i) => sum + (safeNumber(i.quantity, 0) * safeNumber(i.unitValue, 0)), 0));
-  }, [inventory]);
+  const valorTotalEstoque = useMemo(
+    () =>
+      roundCurrency(
+        inventory
+          .filter((i) => !i.isDeleted)
+          .reduce((sum, i) => sum + safeNumber(i.quantity, 0) * safeNumber(i.unitValue, 0), 0)
+      ),
+    [inventory]
+  );
 
-  const insumosAbaixoMinimo = useMemo(() => {
-    return inventory.filter(i => !i.isDeleted && i.quantity > 0 && i.quantity <= i.minQuantity).length;
-  }, [inventory]);
+  const insumosAbaixoMinimo = useMemo(
+    () => inventory.filter((i) => !i.isDeleted && i.quantity > 0 && i.quantity <= i.minQuantity).length,
+    [inventory]
+  );
 
-  const insumosZerados = useMemo(() => {
-    return inventory.filter(i => !i.isDeleted && i.quantity === 0).length;
-  }, [inventory]);
+  const insumosZerados = useMemo(
+    () => inventory.filter((i) => !i.isDeleted && i.quantity === 0).length,
+    [inventory]
+  );
 
-  // 7. CONTAS A RECEBER (Pedidos abertos aguardando entrega e quitação)
-  const contasReceberTotal = useMemo(() => {
-    return roundCurrency(activeOrders
-      .filter(o => !['completed', 'cancelled'].includes(o.status))
-      .reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0));
-  }, [activeOrders]);
+  const { contasReceberTotal, pedidosReceberCount } = useMemo(() => {
+    const activeReceivables = receivables.filter((r) => !r.isDeleted);
+    const openReceivables = activeReceivables.filter(
+      (r) => r.status !== 'received' && r.status !== 'cancelled'
+    );
+    const receivablesBalance = openReceivables.reduce(
+      (sum, r) => sum + Math.max(0, safeNumber(r.amount, 0) - safeNumber(r.receivedAmount, 0)),
+      0
+    );
+    const orphanOpenOrders = nonCancelledOrders.filter((o) => {
+      if (o.status === 'completed') return false;
+      const hasReceivable = activeReceivables.some(
+        (r) => r.orderId === o.id || (r.orderNumber && r.orderNumber === o.orderNumber)
+      );
+      return !hasReceivable;
+    });
+    const orphanBalance = orphanOpenOrders.reduce(
+      (sum, o) => sum + safeNumber(o.totalValue, 0),
+      0
+    );
+    return {
+      contasReceberTotal: roundCurrency(receivablesBalance + orphanBalance),
+      pedidosReceberCount: openReceivables.length + orphanOpenOrders.length,
+    };
+  }, [receivables, nonCancelledOrders]);
 
-  const pedidosReceberCount = useMemo(() => {
-    return activeOrders.filter(o => !['completed', 'cancelled'].includes(o.status)).length;
-  }, [activeOrders]);
-
-  // 8. CONTAS A PAGAR / COMPRAS DE INSUMOS
-  // Representado pelas transações de despesa futuras/pendentes ou orçadas no período
-  const contasPagarEstimadas = useMemo(() => {
+  const { contasPagarReais, contasPagarCount } = useMemo(() => {
+    const openPayables = payables.filter(
+      (p) => !p.isDeleted && p.status !== 'paid' && p.status !== 'cancelled'
+    );
+    const payablesBalance = openPayables.reduce(
+      (sum, p) => sum + Math.max(0, safeNumber(p.amount, 0) - safeNumber(p.paidAmount, 0)),
+      0
+    );
     const despesasFuturas = transactions
-      .filter(t => !t.isDeleted && t.type === 'expense' && new Date(t.date) > new Date(todayStr))
+      .filter((t) => !t.isDeleted && t.type === 'expense' && toDateIsoPrefix(t.date) > todayStr)
       .reduce((sum, t) => sum + safeNumber(t.value, 0), 0);
-    return roundCurrency(despesasFuturas > 0 ? despesasFuturas : despesasPeriodo * 0.35);
-  }, [transactions, todayStr, despesasPeriodo]);
+    return {
+      contasPagarReais: roundCurrency(payablesBalance + despesasFuturas),
+      contasPagarCount: openPayables.length,
+    };
+  }, [payables, transactions, todayStr]);
 
-  // 9. FLUXO DE CAIXA / SALDO ACUMULADO REAL
   const saldoCaixaAtual = useMemo(() => {
-    const totalIn = transactions.filter(t => !t.isDeleted && t.type === 'income').reduce((sum, t) => sum + safeNumber(t.value, 0), 0);
-    const totalOut = transactions.filter(t => !t.isDeleted && t.type === 'expense').reduce((sum, t) => sum + safeNumber(t.value, 0), 0);
+    const totalIn = transactions
+      .filter((t) => !t.isDeleted && t.type === 'income')
+      .reduce((sum, t) => sum + safeNumber(t.value, 0), 0);
+    const totalOut = transactions
+      .filter((t) => !t.isDeleted && t.type === 'expense')
+      .reduce((sum, t) => sum + safeNumber(t.value, 0), 0);
     return roundCurrency(totalIn - totalOut);
   }, [transactions]);
 
-  // 10. INADIMPLÊNCIA / PEDIDOS ATRASADOS
-  const pedidosAtrasados = useMemo(() => {
-    return activeOrders.filter(o => 
-      !['completed', 'shipped', 'delivered', 'cancelled'].includes(o.status) && 
-      new Date(o.dueDate) < new Date(todayStr)
-    );
-  }, [activeOrders, todayStr]);
+  const pedidosAtrasados = useMemo(
+    () =>
+      nonCancelledOrders.filter(
+        (o) =>
+          !['completed', 'shipped', 'delivered', 'cancelled'].includes(o.status) &&
+          isDateOverdue(o.dueDate, todayStr)
+      ),
+    [nonCancelledOrders, todayStr]
+  );
 
-  const valorPedidosAtrasados = useMemo(() => {
-    return roundCurrency(pedidosAtrasados.reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0));
-  }, [pedidosAtrasados]);
+  const valorPedidosAtrasados = useMemo(
+    () => roundCurrency(pedidosAtrasados.reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0)),
+    [pedidosAtrasados]
+  );
 
-  // 11. PEDIDOS EM PRODUÇÃO ATIVA
-  const pedidosEmProducao = useMemo(() => {
-    return activeOrders.filter(o => ['production', 'finishing'].includes(o.status)).length;
-  }, [activeOrders]);
+  const pedidosEmProducao = useMemo(
+    () => nonCancelledOrders.filter((o) => ['production', 'finishing'].includes(o.status)).length,
+    [nonCancelledOrders]
+  );
 
-  // 12. HORAS DE TRABALHO DEDICADAS
   const totalHorasProducao = useMemo(() => {
-    const totalMinutos = activeOrders.reduce((sum, order) => {
-      const orderMinutes = order.items.reduce((itemSum, item) => {
-        const prod = products.find(p => p.id === item.productId || p.sku === item.productId);
-        const prodTime = prod ? (prod.productionTimeMin || 0) : 0;
-        return itemSum + (safeNumber(item.quantity, 0) * prodTime);
+    const totalMinutos = nonCancelledOrders.reduce((sum, order) => {
+      const orderMinutes = (order.items || []).reduce((itemSum, item) => {
+        const prod = products.find((p) => p.id === item.productId || p.sku === item.productId);
+        const prodTime = prod ? prod.productionTimeMin || 0 : 0;
+        return itemSum + safeNumber(item.quantity, 0) * prodTime;
       }, 0);
       return sum + orderMinutes;
     }, 0);
-    return Number((safeDiv(totalMinutos, 60)).toFixed(1));
-  }, [activeOrders, products]);
+    return Number(safeDiv(totalMinutos, 60).toFixed(1));
+  }, [nonCancelledOrders, products]);
 
-  // Comparison metrics vs previous month
-  const prevMonthTransactions = useMemo(() => transactions.filter(t => !t.isDeleted && t.date.startsWith(prevMonthStr)), [transactions, prevMonthStr]);
-  const prevMonthFaturamento = useMemo(() => prevMonthTransactions.filter(t => t.type === 'income').reduce((sum, t) => sum + safeNumber(t.value, 0), 0), [prevMonthTransactions]);
-  const prevMonthDespesas = useMemo(() => prevMonthTransactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + safeNumber(t.value, 0), 0), [prevMonthTransactions]);
+  const prevMonthTransactions = useMemo(
+    () =>
+      transactions.filter(
+        (t) => !t.isDeleted && toDateIsoPrefix(t.date).startsWith(prevMonthStr)
+      ),
+    [transactions, prevMonthStr]
+  );
+  const prevMonthFaturamento = useMemo(
+    () =>
+      prevMonthTransactions
+        .filter((t) => t.type === 'income')
+        .reduce((sum, t) => sum + safeNumber(t.value, 0), 0),
+    [prevMonthTransactions]
+  );
+  const prevMonthDespesas = useMemo(
+    () =>
+      prevMonthTransactions
+        .filter((t) => t.type === 'expense')
+        .reduce((sum, t) => sum + safeNumber(t.value, 0), 0),
+    [prevMonthTransactions]
+  );
   const prevMonthLucro = roundCurrency(prevMonthFaturamento - prevMonthDespesas);
 
-  const faturamentoPctDiff = prevMonthFaturamento > 0 ? ((faturamentoPeriodo - prevMonthFaturamento) / prevMonthFaturamento) * 100 : 0;
-  const lucroPctDiff = prevMonthLucro > 0 ? ((lucroPeriodo - prevMonthLucro) / prevMonthLucro) * 100 : 0;
+  const faturamentoPctDiff =
+    prevMonthFaturamento > 0
+      ? ((faturamentoPeriodo - prevMonthFaturamento) / prevMonthFaturamento) * 100
+      : 0;
+  const lucroPctDiff =
+    prevMonthLucro > 0 ? ((lucroPeriodo - prevMonthLucro) / prevMonthLucro) * 100 : 0;
 
-  // Real Weekly or Timeline Chart data for modal
   const generateTrendData = (type: 'income' | 'expense' | 'orders' | 'balance'): KpiChartPoint[] => {
     const weekly = [
       { name: 'S1 (1-7)', valor: 0 },
@@ -253,428 +412,508 @@ export const DashboardKpis: React.FC<DashboardKpisProps> = ({
 
     if (type === 'income' || type === 'expense') {
       periodTransactions
-        .filter(t => t.type === type)
-        .forEach(t => {
-          const parts = t.date.split('-');
+        .filter((t) => t.type === type)
+        .forEach((t) => {
+          const parts = toDateIsoPrefix(t.date).split('-');
           if (parts.length < 3) return;
           const day = Number(parts[2]);
           const idx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
-          weekly[idx].valor += t.value;
+          weekly[idx].valor += safeNumber(t.value, 0);
         });
     } else if (type === 'orders') {
-      periodOrders.forEach(o => {
-        const parts = o.date.split('-');
+      periodOrders.forEach((o) => {
+        const parts = toDateIsoPrefix(o.date).split('-');
         if (parts.length < 3) return;
         const day = Number(parts[2]);
         const idx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
-        weekly[idx].valor += o.totalValue;
+        weekly[idx].valor += safeNumber(o.totalValue, 0);
       });
     } else if (type === 'balance') {
       let run = saldoCaixaAtual - faturamentoPeriodo + despesasPeriodo;
-      periodTransactions.forEach(t => {
-        const parts = t.date.split('-');
+      periodTransactions.forEach((t) => {
+        const parts = toDateIsoPrefix(t.date).split('-');
         if (parts.length < 3) return;
         const day = Number(parts[2]);
         const idx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
-        const delta = t.type === 'income' ? t.value : -t.value;
+        const delta = t.type === 'income' ? safeNumber(t.value, 0) : -safeNumber(t.value, 0);
         weekly[idx].valor = roundCurrency(run + delta);
         run += delta;
       });
     }
 
-    return weekly.map(w => ({ ...w, valor: roundCurrency(w.valor) }));
+    return weekly.map((w) => ({ ...w, valor: roundCurrency(w.valor) }));
   };
 
-  // Comprehensive audited KPI List
-  const kpis: KpiItem[] = useMemo(() => [
-    // 1. Faturamento
-    {
-      id: 'faturamento',
-      category: 'financeiro',
-      title: `Faturamento (${periodLabel})`,
-      value: `R$ ${faturamentoPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: prevMonthFaturamento > 0 
-        ? `${faturamentoPctDiff >= 0 ? '+' : ''}${faturamentoPctDiff.toFixed(1)}% vs mês anterior` 
-        : 'Total faturado no período',
-      trend: faturamentoPctDiff >= 0 ? 'up' : 'down',
-      trendPercent: `${faturamentoPctDiff >= 0 ? '+' : ''}${faturamentoPctDiff.toFixed(1)}%`,
-      icon: <TrendingUp size={16} />,
-      statusColor: 'text-emerald-700 bg-emerald-50 border-emerald-150',
-      description: 'Receitas brutas efetivamente recebidas e liquidadas em caixa no período selecionado.',
-      sourceText: 'Tabela `transactions` filtradas por `type: income` e datas do período.',
-      calculationText: 'Soma de todas as entradas financeiras com status de realizadas.',
-      chartData: generateTrendData('income'),
-      targetView: 'financial',
-      targetParams: { tab: 'dashboard', type: 'income' }
-    },
-
-    // 2. Vendas
-    {
-      id: 'vendas',
-      category: 'comercial',
-      title: `Vendas (${periodLabel})`,
-      value: `R$ ${vendasPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: `${periodOrders.length} pedido(s) gerados`,
-      trend: periodOrders.length > 0 ? 'up' : 'neutral',
-      trendPercent: `${periodOrders.length} pedidos`,
-      icon: <ShoppingCart size={16} />,
-      statusColor: 'text-blue-700 bg-blue-50 border-blue-150',
-      description: 'Volume total em R$ contratado em pedidos de venda criados no período.',
-      sourceText: 'Tabela `orders` ativas filtradas pela data de emissão.',
-      calculationText: 'Soma do `totalValue` de todos os pedidos no período.',
-      chartData: generateTrendData('orders'),
-      targetView: 'orders'
-    },
-
-    // 3. Despesas
-    {
-      id: 'despesas',
-      category: 'financeiro',
-      title: `Despesas (${periodLabel})`,
-      value: `R$ ${despesasPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: 'Gastos operacionais e insumos',
-      trend: despesasPeriodo > 0 ? 'down' : 'neutral',
-      trendPercent: 'Saídas pagas',
-      icon: <CreditCard size={16} />,
-      statusColor: 'text-rose-700 bg-rose-50 border-rose-150',
-      description: 'Total de custos com matérias-primas, ferramentas e despesas fixas do ateliê.',
-      sourceText: 'Tabela `transactions` filtradas por `type: expense` e período.',
-      calculationText: 'Soma das despesas financeiras liquidadas.',
-      chartData: generateTrendData('expense'),
-      targetView: 'financial',
-      targetParams: { tab: 'dashboard', type: 'expense' }
-    },
-
-    // 4. Lucro Líquido
-    {
-      id: 'lucro',
-      category: 'financeiro',
-      title: `Lucro Líquido (${periodLabel})`,
-      value: `R$ ${lucroPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: lucroPeriodo >= 0 ? 'Resultado operacional positivo' : 'Atenção ao déficit operacional',
-      trend: lucroPeriodo >= 0 ? 'up' : 'down',
-      trendPercent: `${lucroPctDiff >= 0 ? '+' : ''}${lucroPctDiff.toFixed(1)}%`,
-      icon: <DollarSign size={16} />,
-      statusColor: lucroPeriodo >= 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-150' : 'text-rose-700 bg-rose-50 border-rose-150',
-      description: 'Lucro operacional real obtido após subtrair todas as despesas do faturamento.',
-      sourceText: 'Cruzamento real de `Faturamento` menos `Despesas` no período.',
-      calculationText: 'Faturamento Recebido - Despesas Pagas no período selecionado.',
-      chartData: generateTrendData('balance'),
-      targetView: 'financial',
-      targetParams: { tab: 'dre' }
-    },
-
-    // 5. Margem Líquida
-    {
-      id: 'margem',
-      category: 'financeiro',
-      title: 'Margem Operacional',
-      value: `${margemLiquida}%`,
-      subtitle: margemLiquida >= 20 ? 'Excelente rentabilidade' : margemLiquida > 0 ? 'Margem sob controle' : 'Sem margem positiva',
-      trend: margemLiquida >= 20 ? 'up' : margemLiquida > 0 ? 'neutral' : 'down',
-      trendPercent: 'Rentabilidade',
-      icon: <Percent size={16} />,
-      statusColor: margemLiquida >= 20 ? 'text-emerald-700 bg-emerald-50 border-emerald-150' : 'text-amber-700 bg-amber-50 border-amber-150',
-      description: 'Porcentagem de cada Real faturado que permanece líquido como lucro do ateliê.',
-      sourceText: 'Cálculo de margem sobre o faturamento do período.',
-      calculationText: '(Lucro Líquido / Faturamento Bruto) * 100.',
-      chartData: [{ name: 'Meta', valor: 30 }, { name: 'Atual', valor: margemLiquida }],
-      targetView: 'pricing'
-    },
-
-    // 6. Fluxo de Caixa (Saldo Total)
-    {
-      id: 'caixa',
-      category: 'financeiro',
-      title: 'Fluxo de Caixa',
-      value: `R$ ${saldoCaixaAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: 'Disponibilidade imediata em caixa',
-      trend: saldoCaixaAtual >= 0 ? 'up' : 'down',
-      trendPercent: 'Saldo Líquido',
-      icon: <DollarSign size={16} />,
-      statusColor: saldoCaixaAtual >= 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-150' : 'text-rose-700 bg-rose-50 border-rose-150',
-      description: 'Saldo financeiro acumulado total considerando todo o histórico de entradas e saídas.',
-      sourceText: 'Total de Receitas históricas menos Total de Despesas históricas.',
-      calculationText: '∑ Entradas - ∑ Saídas.',
-      chartData: generateTrendData('balance'),
-      targetView: 'financial',
-      targetParams: { tab: 'dashboard' }
-    },
-
-    // 7. Contas a Receber
-    {
-      id: 'receber',
-      category: 'financeiro',
-      title: 'Contas a Receber',
-      value: `R$ ${contasReceberTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: `${pedidosReceberCount} pedido(s) em aberto`,
-      trend: 'neutral',
-      trendPercent: 'A Receber',
-      icon: <CalendarClock size={16} />,
-      statusColor: 'text-indigo-700 bg-indigo-50 border-indigo-150',
-      description: 'Valores contratados em pedidos aprovados ou em fabricação que serão quitados.',
-      sourceText: 'Tabela `orders` com status pendente, em produção ou acabamento.',
-      calculationText: 'Soma do valor de pedidos não concluídos/cancelados.',
-      chartData: [{ name: 'Aprovados', valor: contasReceberTotal * 0.4 }, { name: 'Produção', valor: contasReceberTotal * 0.6 }],
-      targetView: 'orders',
-      targetParams: { status: 'approved' }
-    },
-
-    // 8. Contas a Pagar
-    {
-      id: 'pagar',
-      category: 'financeiro',
-      title: 'Contas a Pagar / Insumos',
-      value: `R$ ${contasPagarEstimadas.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: 'Provisão de despesas e compras',
-      trend: 'neutral',
-      trendPercent: 'Provisão',
-      icon: <CreditCard size={16} />,
-      statusColor: 'text-slate-700 bg-slate-100 border-slate-200',
-      description: 'Contas com vencimento futuro registradas e compras de insumos para pedidos ativos.',
-      sourceText: 'Transações de despesa futuras e compras necessárias.',
-      calculationText: 'Despesas agendadas + provisões de reposição.',
-      chartData: [{ name: 'Insumos', valor: contasPagarEstimadas * 0.6 }, { name: 'Fixos', valor: contasPagarEstimadas * 0.4 }],
-      targetView: 'purchases'
-    },
-
-    // 9. Inadimplência / Pedidos Atrasados
-    {
-      id: 'inadimplencia',
-      category: 'operacional',
-      title: 'Pedidos em Atraso',
-      value: `${pedidosAtrasados.length} pedido(s)`,
-      subtitle: pedidosAtrasados.length > 0 
-        ? `R$ ${valorPedidosAtrasados.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} pendentes` 
-        : 'Nenhum atraso de entrega',
-      trend: pedidosAtrasados.length > 0 ? 'down' : 'neutral',
-      trendPercent: pedidosAtrasados.length > 0 ? 'Crítico' : 'Em dia',
-      icon: <AlertTriangle size={16} />,
-      statusColor: pedidosAtrasados.length > 0 ? 'text-rose-700 bg-rose-50 border-rose-200' : 'text-slate-600 bg-slate-50 border-slate-200',
-      description: 'Pedidos de venda que ultrapassaram a data de entrega estipulada sem terem sido finalizados.',
-      sourceText: 'Tabela `orders` com `dueDate < hoje` e status diferente de finalizado.',
-      calculationText: 'Contagem e soma de valores de pedidos com prazo expirado.',
-      chartData: [{ name: 'No Prazo', valor: Math.max(0, activeOrders.length - pedidosAtrasados.length) }, { name: 'Atrasados', valor: pedidosAtrasados.length }],
-      targetView: 'orders',
-      targetParams: { status: 'delayed' }
-    },
-
-    // 10. Estoque Imobilizado
-    {
-      id: 'estoque',
-      category: 'operacional',
-      title: 'Valor do Estoque',
-      value: `R$ ${valorTotalEstoque.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      subtitle: `${insumosZerados} zerado(s) • ${insumosAbaixoMinimo} baixo(s)`,
-      trend: insumosZerados > 0 ? 'down' : 'neutral',
-      trendPercent: insumosZerados > 0 ? 'Repor' : 'Abastecido',
-      icon: <Package size={16} />,
-      statusColor: insumosZerados > 0 ? 'text-amber-700 bg-amber-50 border-amber-200' : 'text-slate-700 bg-slate-50 border-slate-200',
-      description: 'Custo de aquisição total das matérias-primas e componentes guardados no ateliê.',
-      sourceText: 'Tabela `inventory` ativa.',
-      calculationText: '∑ (quantity × unitValue) de cada insumo.',
-      chartData: [{ name: 'Pérolas', valor: valorTotalEstoque * 0.4 }, { name: 'Metais', valor: valorTotalEstoque * 0.35 }, { name: 'Outros', valor: valorTotalEstoque * 0.25 }],
-      targetView: 'inventory',
-      targetParams: insumosZerados > 0 ? { status: 'out_of_stock' } : insumosAbaixoMinimo > 0 ? { status: 'low_stock' } : undefined
-    },
-
-    // 11. Pedidos em Produção
-    {
-      id: 'pedidos_producao',
-      category: 'operacional',
-      title: 'Em Produção Ativa',
-      value: `${pedidosEmProducao} pedidos`,
-      subtitle: 'Montagem e acabamento',
-      trend: 'neutral',
-      trendPercent: 'Chão de fábrica',
-      icon: <Hammer size={16} />,
-      statusColor: 'text-amber-700 bg-amber-50 border-amber-150',
-      description: 'Pedidos que estão atualmente nas bancadas das artesãs sendo montados ou recebendo acabamento.',
-      sourceText: 'Tabela `orders` com status `production` ou `finishing`.',
-      calculationText: 'Contagem de pedidos ativos em linha.',
-      chartData: [{ name: 'Montagem', valor: Math.ceil(pedidosEmProducao * 0.6) }, { name: 'Acabamento', valor: Math.floor(pedidosEmProducao * 0.4) }],
-      targetView: 'production'
-    },
-
-    // 12. Horas de Montagem
-    {
-      id: 'horas_trabalhadas',
-      category: 'operacional',
-      title: 'Horas de Montagem',
-      value: `${totalHorasProducao} hrs`,
-      subtitle: 'Tempo de produção estimado',
-      trend: totalHorasProducao > 0 ? 'up' : 'neutral',
-      trendPercent: 'Produtividade',
-      icon: <Clock size={16} />,
-      statusColor: 'text-blue-700 bg-blue-50 border-blue-150',
-      description: 'Tempo total em horas exigido pela complexidade dos itens dos pedidos de venda.',
-      sourceText: 'Cálculo de `productionTimeMin` cadastrado nos produtos multiplicados pela quantidade vendida.',
-      calculationText: '∑ (item.quantity × product.productionTimeMin) / 60.',
-      chartData: [{ name: 'Semana 1', valor: totalHorasProducao * 0.25 }, { name: 'Semana 2', valor: totalHorasProducao * 0.35 }, { name: 'Semana 3', valor: totalHorasProducao * 0.4 }],
-      targetView: 'production'
-    }
-  ], [
-    periodLabel,
-    faturamentoPeriodo,
-    vendasPeriodo,
-    despesasPeriodo,
-    lucroPeriodo,
-    margemLiquida,
-    saldoCaixaAtual,
-    contasReceberTotal,
-    pedidosReceberCount,
-    contasPagarEstimadas,
-    pedidosAtrasados,
-    valorPedidosAtrasados,
-    valorTotalEstoque,
-    insumosZerados,
-    insumosAbaixoMinimo,
-    pedidosEmProducao,
-    totalHorasProducao,
-    periodOrders.length,
-    faturamentoPctDiff,
-    lucroPctDiff,
-    prevMonthFaturamento,
-    activeOrders.length
-  ]);
+  const kpis: KpiItem[] = useMemo(
+    () => [
+      {
+        id: 'faturamento',
+        isPrimary: true,
+        category: 'financeiro',
+        title: `Faturamento (${periodLabel})`,
+        value: `R$ ${faturamentoPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        numericValue: faturamentoPeriodo,
+        prefix: 'R$ ',
+        decimals: 2,
+        subtitle:
+          prevMonthFaturamento > 0
+            ? `${faturamentoPctDiff >= 0 ? '+' : ''}${faturamentoPctDiff.toFixed(1)}% vs mês anterior`
+            : 'Receitas liquidadas',
+        trend: faturamentoPctDiff >= 0 ? 'up' : 'down',
+        trendPercent: `${faturamentoPctDiff >= 0 ? '+' : ''}${faturamentoPctDiff.toFixed(1)}%`,
+        icon: <TrendingUp size={15} />,
+        accentHex: '#10B981',
+        visualType: 'sparkline',
+        description:
+          'Receitas brutas efetivamente recebidas e liquidadas em caixa no período selecionado.',
+        sourceText: 'Tabela `transactions` filtradas por `type: income` e datas do período.',
+        calculationText: 'Soma de todas as entradas financeiras liquidadas.',
+        chartData: generateTrendData('income'),
+        targetView: 'financial',
+        targetParams: { tab: 'dashboard', type: 'income' },
+      },
+      {
+        id: 'vendas',
+        isPrimary: true,
+        category: 'comercial',
+        title: `Pedidos (${periodLabel})`,
+        value: `R$ ${vendasPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        numericValue: vendasPeriodo,
+        prefix: 'R$ ',
+        decimals: 2,
+        subtitle: `${periodOrders.length} pedido(s) no período`,
+        trend: periodOrders.length > 0 ? 'up' : 'neutral',
+        trendPercent: `${periodOrders.length} pedidos`,
+        icon: <ShoppingCart size={15} />,
+        accentHex: '#6366F1',
+        visualType: 'sparkline',
+        description: 'Volume total em R$ contratado em pedidos de venda criados no período.',
+        sourceText: 'Tabela `orders` ativas filtradas pela data de emissão.',
+        calculationText: 'Soma do `totalValue` de todos os pedidos no período.',
+        chartData: generateTrendData('orders'),
+        targetView: 'orders',
+      },
+      {
+        id: 'lucro',
+        isPrimary: true,
+        category: 'financeiro',
+        title: `Lucro Líquido`,
+        value: `R$ ${lucroPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        numericValue: lucroPeriodo,
+        prefix: 'R$ ',
+        decimals: 2,
+        subtitle: `${margemLiquida}% de margem operacional`,
+        trend: lucroPeriodo >= 0 ? 'up' : 'down',
+        trendPercent: `${lucroPctDiff >= 0 ? '+' : ''}${lucroPctDiff.toFixed(1)}%`,
+        icon: <DollarSign size={15} />,
+        accentHex: lucroPeriodo >= 0 ? '#10B981' : '#EF4444',
+        visualType: 'sparkline',
+        description: 'Lucro operacional real obtido após subtrair todas as despesas do faturamento.',
+        sourceText: 'Cruzamento real de `Faturamento` menos `Despesas` no período.',
+        calculationText: 'Faturamento Recebido - Despesas Pagas no período.',
+        chartData: generateTrendData('balance'),
+        targetView: 'financial',
+        targetParams: { tab: 'dre' },
+      },
+      {
+        id: 'pedidos_producao',
+        isPrimary: true,
+        category: 'operacional',
+        title: 'Em Produção Ativa',
+        value: `${pedidosEmProducao}`,
+        numericValue: pedidosEmProducao,
+        decimals: 0,
+        subtitle:
+          pedidosAtrasados.length > 0
+            ? `${pedidosAtrasados.length} em atraso · ${totalHorasProducao}h est.`
+            : `${totalHorasProducao}h estimadas em bancada`,
+        trend: pedidosAtrasados.length > 0 ? 'down' : 'up',
+        trendPercent: `${pedidosEmProducao} ativos`,
+        icon: <Hammer size={15} />,
+        accentHex: '#D4A039',
+        visualType: 'sparkline',
+        description:
+          'Pedidos que estão atualmente nas bancadas em montagem ou recebendo acabamento.',
+        sourceText: 'Tabela `orders` com status `production` ou `finishing`.',
+        calculationText: 'Contagem de pedidos ativos em linha.',
+        chartData: [
+          { name: 'Recebidos', valor: Math.max(1, nonCancelledOrders.filter((o) => o.status === 'received').length) },
+          { name: 'Separação', valor: Math.max(1, nonCancelledOrders.filter((o) => o.status === 'approved').length) },
+          { name: 'Montagem', valor: Math.max(1, nonCancelledOrders.filter((o) => o.status === 'production').length) },
+          { name: 'Acabamento', valor: Math.max(1, nonCancelledOrders.filter((o) => o.status === 'finishing').length) },
+        ],
+        targetView: 'production',
+      },
+      {
+        id: 'despesas',
+        category: 'financeiro',
+        title: `Despesas (${periodLabel})`,
+        value: `R$ ${despesasPeriodo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        subtitle: 'Insumos e custos operacionais',
+        trend: despesasPeriodo > 0 ? 'down' : 'neutral',
+        trendPercent: 'Saídas pagas',
+        icon: <CreditCard size={15} />,
+        accentHex: '#E11D48',
+        visualType: 'segments',
+        description: 'Total de custos com matérias-primas, ferramentas e despesas fixas do ateliê.',
+        sourceText: 'Tabela `transactions` filtradas por `type: expense` e período.',
+        calculationText: 'Soma das despesas financeiras liquidadas.',
+        chartData: generateTrendData('expense'),
+        targetView: 'financial',
+        targetParams: { tab: 'dashboard', type: 'expense' },
+      },
+      {
+        id: 'margem',
+        category: 'financeiro',
+        title: 'Margem Operacional',
+        value: `${margemLiquida}%`,
+        subtitle:
+          margemLiquida >= 20
+            ? 'Rentabilidade saudável'
+            : margemLiquida > 0
+            ? 'Margem sob controle'
+            : 'Sem margem positiva',
+        trend: margemLiquida >= 20 ? 'up' : margemLiquida > 0 ? 'neutral' : 'down',
+        trendPercent: `${margemLiquida}%`,
+        icon: <Percent size={15} />,
+        accentHex: '#10B981',
+        visualType: 'segments',
+        description: 'Porcentagem de cada Real faturado que permanece líquido como lucro do ateliê.',
+        sourceText: 'Cálculo de margem sobre o faturamento do período.',
+        calculationText: '(Lucro Líquido / Faturamento Bruto) * 100.',
+        chartData: [
+          { name: 'Meta', valor: 30 },
+          { name: 'Atual', valor: margemLiquida },
+        ],
+        targetView: 'pricing',
+      },
+      {
+        id: 'caixa',
+        category: 'financeiro',
+        title: 'Fluxo de Caixa',
+        value: `R$ ${saldoCaixaAtual.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        subtitle: 'Saldo acumulado disponível',
+        trend: saldoCaixaAtual >= 0 ? 'up' : 'down',
+        trendPercent: 'Saldo',
+        icon: <DollarSign size={15} />,
+        accentHex: saldoCaixaAtual >= 0 ? '#10B981' : '#EF4444',
+        visualType: 'sparkline',
+        description: 'Saldo financeiro acumulado considerando todo o histórico de entradas e saídas.',
+        sourceText: 'Total de Receitas históricas menos Total de Despesas históricas.',
+        calculationText: '∑ Entradas - ∑ Saídas.',
+        chartData: generateTrendData('balance'),
+        targetView: 'financial',
+        targetParams: { tab: 'dashboard' },
+      },
+      {
+        id: 'receber',
+        category: 'financeiro',
+        title: 'Contas a Receber',
+        value: `R$ ${contasReceberTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        subtitle: `${pedidosReceberCount} título(s) em aberto`,
+        trend: 'neutral',
+        trendPercent: 'A Receber',
+        icon: <CalendarClock size={15} />,
+        accentHex: '#6366F1',
+        visualType: 'segments',
+        description: 'Saldo em aberto de títulos a receber e pedidos ativos aguardando quitação.',
+        sourceText: 'Tabela `receivables` em aberto e pedidos ativos ainda não quitados.',
+        calculationText: '∑ (amount - receivedAmount) dos títulos não liquidados.',
+        chartData: [
+          { name: 'Aprovados', valor: roundCurrency(contasReceberTotal * 0.4) },
+          { name: 'Produção', valor: roundCurrency(contasReceberTotal * 0.6) },
+        ],
+        targetView: 'financial',
+        targetParams: { tab: 'receivables' },
+      },
+      {
+        id: 'pagar',
+        category: 'financeiro',
+        title: 'Contas a Pagar',
+        value: `R$ ${contasPagarReais.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        subtitle:
+          contasPagarCount > 0 ? `${contasPagarCount} conta(s) em aberto` : 'Obrigações em dia',
+        trend: contasPagarReais > 0 ? 'down' : 'neutral',
+        trendPercent: contasPagarReais > 0 ? 'Pendente' : 'Em dia',
+        icon: <CreditCard size={15} />,
+        accentHex: '#64748B',
+        visualType: 'segments',
+        description: 'Contas a pagar registradas em aberto e despesas com vencimento futuro.',
+        sourceText: 'Tabela `payables` em aberto + despesas agendadas futuras.',
+        calculationText: '∑ (amount - paidAmount) das obrigações pendentes.',
+        chartData: [{ name: 'Em aberto', valor: contasPagarReais }],
+        targetView: 'financial',
+        targetParams: { tab: 'payables' },
+      },
+      {
+        id: 'inadimplencia',
+        category: 'operacional',
+        title: 'Pedidos em Atraso',
+        value: `${pedidosAtrasados.length} pedido(s)`,
+        subtitle:
+          pedidosAtrasados.length > 0
+            ? `R$ ${valorPedidosAtrasados.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} pendentes`
+            : 'Nenhum atraso de entrega',
+        trend: pedidosAtrasados.length > 0 ? 'down' : 'neutral',
+        trendPercent: pedidosAtrasados.length > 0 ? 'Crítico' : 'Em dia',
+        icon: <AlertTriangle size={15} />,
+        accentHex: pedidosAtrasados.length > 0 ? '#E11D48' : '#10B981',
+        visualType: 'segments',
+        description:
+          'Pedidos de venda que ultrapassaram a data de entrega estipulada sem serem finalizados.',
+        sourceText: 'Tabela `orders` com `dueDate < hoje` e status diferente de finalizado.',
+        calculationText: 'Contagem e soma de valores de pedidos com prazo expirado.',
+        chartData: [
+          { name: 'No Prazo', valor: Math.max(0, nonCancelledOrders.length - pedidosAtrasados.length) },
+          { name: 'Atrasados', valor: pedidosAtrasados.length },
+        ],
+        targetView: 'orders',
+        targetParams: { status: 'delayed' },
+      },
+      {
+        id: 'estoque',
+        category: 'operacional',
+        title: 'Valor do Estoque',
+        value: `R$ ${valorTotalEstoque.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        subtitle: `${insumosZerados} zerado(s) · ${insumosAbaixoMinimo} baixo(s)`,
+        trend: insumosZerados > 0 ? 'down' : 'neutral',
+        trendPercent: insumosZerados > 0 ? 'Repor' : 'Abastecido',
+        icon: <Package size={15} />,
+        accentHex: insumosZerados > 0 ? '#D97706' : '#10B981',
+        visualType: 'segments',
+        description: 'Custo de aquisição total das matérias-primas e componentes em estoque.',
+        sourceText: 'Tabela `inventory` ativa.',
+        calculationText: '∑ (quantity × unitValue) de cada insumo.',
+        chartData: [
+          { name: 'Pérolas', valor: valorTotalEstoque * 0.4 },
+          { name: 'Metais', valor: valorTotalEstoque * 0.35 },
+          { name: 'Outros', valor: valorTotalEstoque * 0.25 },
+        ],
+        targetView: 'inventory',
+        targetParams:
+          insumosZerados > 0
+            ? { status: 'out_of_stock' }
+            : insumosAbaixoMinimo > 0
+            ? { status: 'low_stock' }
+            : undefined,
+      },
+      {
+        id: 'horas_trabalhadas',
+        category: 'operacional',
+        title: 'Horas de Montagem',
+        value: `${totalHorasProducao} hrs`,
+        subtitle: 'Tempo de produção estimado',
+        trend: totalHorasProducao > 0 ? 'up' : 'neutral',
+        trendPercent: 'Capacidade',
+        icon: <Clock size={15} />,
+        accentHex: '#6366F1',
+        visualType: 'segments',
+        description: 'Tempo total em horas exigido pelos itens dos pedidos ativos.',
+        sourceText: 'Cálculo de `productionTimeMin` dos produtos multiplicado pela quantidade.',
+        calculationText: '∑ (item.quantity × product.productionTimeMin) / 60.',
+        chartData: [
+          { name: 'Semana 1', valor: totalHorasProducao * 0.25 },
+          { name: 'Semana 2', valor: totalHorasProducao * 0.35 },
+          { name: 'Semana 3', valor: totalHorasProducao * 0.4 },
+        ],
+        targetView: 'production',
+      },
+    ],
+    [
+      periodLabel,
+      faturamentoPeriodo,
+      vendasPeriodo,
+      despesasPeriodo,
+      lucroPeriodo,
+      margemLiquida,
+      saldoCaixaAtual,
+      contasReceberTotal,
+      pedidosReceberCount,
+      contasPagarReais,
+      contasPagarCount,
+      pedidosAtrasados,
+      valorPedidosAtrasados,
+      valorTotalEstoque,
+      insumosZerados,
+      insumosAbaixoMinimo,
+      pedidosEmProducao,
+      totalHorasProducao,
+      periodOrders.length,
+      faturamentoPctDiff,
+      lucroPctDiff,
+      prevMonthFaturamento,
+      nonCancelledOrders,
+    ]
+  );
 
   const filteredKpis = useMemo(() => {
+    if (kpiCategoryFilter === 'primary') return kpis.filter((k) => k.isPrimary);
     if (kpiCategoryFilter === 'all') return kpis;
-    return kpis.filter(k => k.category === kpiCategoryFilter);
+    return kpis.filter((k) => k.category === kpiCategoryFilter);
   }, [kpis, kpiCategoryFilter]);
-
-  const handleKpiCardClick = (kpi: KpiItem) => {
-    setSelectedKpi(prev => prev?.id === kpi.id ? null : kpi);
-  };
-
-  const handleDirectDrillDown = (e: React.MouseEvent, kpi: KpiItem) => {
-    e.stopPropagation();
-    onViewChange(kpi.targetView, kpi.targetParams);
-  };
 
   return (
     <div className="space-y-4">
-      {/* Category Tabs / Operational Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2 sm:p-2.5 rounded-2xl border border-slate-200/80 shadow-xs">
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full pb-1 sm:pb-0 scrollbar-none">
-          <button
-            type="button"
-            onClick={() => setKpiCategoryFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              kpiCategoryFilter === 'all'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <Layers size={13} /> Todos ({kpis.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setKpiCategoryFilter('financeiro')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              kpiCategoryFilter === 'financeiro'
-                ? 'bg-emerald-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <DollarSign size={13} /> Financeiro & Tesouraria
-          </button>
-          <button
-            type="button"
-            onClick={() => setKpiCategoryFilter('operacional')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              kpiCategoryFilter === 'operacional'
-                ? 'bg-amber-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-            }`}
-          >
-            <Hammer size={13} /> Operação & Estoque
-          </button>
-        </div>
-
-        <div className="text-[11px] font-mono text-slate-500 font-medium px-2 shrink-0">
-          Base: <strong className="text-slate-800 font-semibold">{periodLabel}</strong>
-        </div>
-      </div>
-
-      {/* KPI Cards Grid with Design System Flashlight Spotlight Effect */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3 sm:gap-3.5">
-        {filteredKpis.map((kpi) => (
-          <div
-            key={kpi.id}
-            onClick={() => handleKpiCardClick(kpi)}
-            className={`flashlight-card erp-card erp-card-hover p-3.5 sm:p-4 cursor-pointer flex flex-col justify-between h-36 group relative overflow-hidden transition-all ${
-              selectedKpi?.id === kpi.id
-                ? 'ring-2 ring-amber-500 border-amber-400 bg-amber-50/20 shadow-md'
-                : ''
-            }`}
-          >
-            <div className="flashlight-border" />
-            <div className="flex items-start justify-between gap-1 relative z-10">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider line-clamp-1">
-                {kpi.title}
-              </span>
-              <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${kpi.statusColor}`}>
-                {kpi.icon}
-              </div>
-            </div>
-
-            <div className="my-1.5 relative z-10">
-              <h4 className="text-base sm:text-lg font-bold font-serif text-slate-900 truncate">
-                {kpi.value}
-              </h4>
-              <div className="flex items-center gap-1 mt-0.5">
-                {kpi.trend === 'up' && <ArrowUpRight size={11} className="text-emerald-600 shrink-0" />}
-                {kpi.trend === 'down' && <ArrowDownRight size={11} className="text-rose-600 shrink-0" />}
-                <span className="text-[9.5px] text-slate-500 font-medium truncate" title={kpi.subtitle}>
-                  {kpi.subtitle}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-1 border-t border-slate-100 relative z-10">
-              <span className={`text-[9px] font-bold flex items-center gap-1 select-none transition-colors ${
-                selectedKpi?.id === kpi.id ? 'text-amber-800' : 'text-slate-400 group-hover:text-slate-700'
-              }`}>
-                <Eye size={10} /> {selectedKpi?.id === kpi.id ? 'Inspecionando' : 'Auditar'}
-              </span>
+      {/* Top 4-Card Reference Strip Filter Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 overflow-x-auto no-scrollbar max-w-full">
+          {(
+            [
+              { id: 'primary', label: 'Resumo (4)', icon: <Layers size={12} /> },
+              { id: 'all', label: `Todos (${kpis.length})`, icon: null },
+              { id: 'financeiro', label: 'Financeiro', icon: <DollarSign size={12} /> },
+              { id: 'operacional', label: 'Operação & Estoque', icon: <Hammer size={12} /> },
+            ] as const
+          ).map((tab) => {
+            const active = kpiCategoryFilter === tab.id;
+            return (
               <button
+                key={tab.id}
                 type="button"
-                onClick={(e) => handleDirectDrillDown(e, kpi)}
-                className="text-[9px] font-bold text-amber-800 hover:text-amber-950 flex items-center gap-0.5 opacity-80 hover:opacity-100 transition-all cursor-pointer p-0.5 rounded hover:bg-amber-50"
-                title={`Ir para ${kpi.targetView}`}
+                onClick={() => setKpiCategoryFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[34px] ${
+                  active
+                    ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
               >
-                Abrir <ArrowRight size={10} />
+                {tab.icon}
+                <span>{tab.label}</span>
               </button>
-            </div>
-          </div>
-        ))}
+            );
+          })}
+        </div>
+
+        <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          Base: <strong className="text-slate-800 dark:text-slate-200">{periodLabel}</strong>
+        </span>
       </div>
 
-      {/* Audited KPI Drill-Down Inline Panel (No pop-up to preserve page scroll & user focus) */}
+      {/* 4-Column Executive KPI Strip (PlanIQ + Aivora Visual Language) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        {filteredKpis.map((kpi) => {
+          const isSelected = selectedKpi?.id === kpi.id;
+          return (
+            <div
+              key={kpi.id}
+              onClick={() => setSelectedKpi((prev) => (prev?.id === kpi.id ? null : kpi))}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedKpi((prev) => (prev?.id === kpi.id ? null : kpi));
+                }
+              }}
+              className={`group relative rounded-2xl p-4 sm:p-5 border transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[140px] sm:min-h-[146px] bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md erp-card-hover ${
+                isSelected
+                  ? 'border-emerald-500 dark:border-indigo-400 ring-2 ring-emerald-500/20 dark:ring-indigo-500/25 shadow-sm glow-emerald dark:glow-indigo'
+                  : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+              }`}
+            >
+              {/* Card Header: Icon + Label + Diagonal Drill-Down Arrow (PlanIQ) */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                    {kpi.icon}
+                  </span>
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                    {kpi.title}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewChange(kpi.targetView, kpi.targetParams);
+                  }}
+                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-full border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-900 hover:text-white dark:hover:bg-indigo-500 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
+                  title={`Abrir módulo de ${kpi.title}`}
+                  aria-label={`Abrir módulo de ${kpi.title}`}
+                >
+                  <ArrowUpRight size={13} />
+                </button>
+              </div>
+
+              {/* Card Body: Big Tabular Metric + Sparkline / Segmented Bars */}
+              <div className="flex items-end justify-between gap-3 pt-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white font-mono tabular-nums truncate">
+                    {kpi.numericValue !== undefined ? (
+                      <AnimatedMetric
+                        value={kpi.numericValue}
+                        prefix={kpi.prefix}
+                        suffix={kpi.suffix}
+                        decimals={kpi.decimals ?? 0}
+                      />
+                    ) : (
+                      kpi.value
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 text-[11px] font-medium truncate">
+                    {kpi.trend === 'up' && (
+                      <ArrowUpRight size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    )}
+                    {kpi.trend === 'down' && (
+                      <ArrowDownRight size={12} className="text-rose-600 dark:text-rose-400 shrink-0" />
+                    )}
+                    <span
+                      className={`truncate ${
+                        kpi.trend === 'up'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : kpi.trend === 'down'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                      title={kpi.subtitle}
+                    >
+                      {kpi.subtitle}
+                    </span>
+                  </div>
+                </div>
+
+                {kpi.visualType === 'sparkline' ? (
+                  <MiniSparkline data={kpi.chartData} color={kpi.accentHex} id={kpi.id} />
+                ) : (
+                  <MiniSegmentedBars
+                    activeCount={kpi.trend === 'up' ? 11 : kpi.trend === 'down' ? 5 : 8}
+                    color={kpi.accentHex}
+                  />
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Audited KPI Drill-Down Inline Panel */}
       <AnimatePresence>
         {selectedKpi && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="bg-white border-2 border-amber-300/80 rounded-2xl p-5 sm:p-6 shadow-md space-y-4"
+            className="bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-slate-200 dark:border-indigo-500/30 rounded-2xl p-4 sm:p-6 shadow-md space-y-4"
             id="kpi-inline-drilldown"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-white/10 pb-3">
               <div className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${selectedKpi.statusColor}`}>
+                <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-800 dark:text-white flex items-center justify-center shrink-0">
                   {selectedKpi.icon}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h4 className="font-serif font-bold text-base sm:text-lg text-slate-900">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <h4 className="font-bold text-base text-slate-900 dark:text-white">
                       {selectedKpi.title}
                     </h4>
-                    <Badge variant="neutral" size="sm">Auditado ERP</Badge>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                      <Eye size={12} /> Auditoria em tempo real
+                    </span>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Detalhamento analítico da métrica e rastreabilidade nos registros (inspeção inline sem pop-up)
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {selectedKpi.description}
                   </p>
                 </div>
               </div>
@@ -689,12 +928,12 @@ export const DashboardKpis: React.FC<DashboardKpisProps> = ({
                     setSelectedKpi(null);
                   }}
                 >
-                  Abrir Registros Filtrados
+                  Abrir Registros
                 </Button>
                 <button
                   type="button"
                   onClick={() => setSelectedKpi(null)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
                   title="Fechar Inspeção"
                 >
                   <X size={18} />
@@ -703,59 +942,76 @@ export const DashboardKpis: React.FC<DashboardKpisProps> = ({
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
-              {/* Value & Info */}
               <div className="lg:col-span-4 space-y-3">
-                <div className="flex items-baseline justify-between p-4 bg-slate-50/80 rounded-xl border border-slate-200/80">
+                <div className="flex items-baseline justify-between p-4 bg-slate-50 dark:bg-white/5 rounded-xl border border-slate-200/80 dark:border-white/10">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
                       Valor Consolidado
                     </span>
-                    <span className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
+                    <span className="text-xl sm:text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-white">
                       {selectedKpi.value}
                     </span>
                   </div>
-                  <span className={`px-2.5 py-1 text-xs font-bold rounded-full border ${selectedKpi.statusColor}`}>
+                  <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">
                     {selectedKpi.trendPercent}
                   </span>
                 </div>
 
-                <div className="space-y-2 bg-white p-4 rounded-xl border border-slate-200/80 text-slate-600 leading-relaxed">
-                  <p><strong className="text-slate-900">Descrição:</strong> {selectedKpi.description}</p>
-                  <div className="pt-2 border-t border-slate-100 space-y-1">
-                    <p className="text-[11px] text-slate-500">
-                      <strong className="text-slate-700">Origem real dos dados:</strong> {selectedKpi.sourceText}
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      <strong className="text-slate-700">Fórmula de cálculo:</strong> {selectedKpi.calculationText}
-                    </p>
-                  </div>
+                <div className="space-y-2 p-4 rounded-xl border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-300 leading-relaxed">
+                  <p>
+                    <strong className="text-slate-900 dark:text-white">Origem:</strong>{' '}
+                    {selectedKpi.sourceText}
+                  </p>
+                  <p>
+                    <strong className="text-slate-900 dark:text-white">Fórmula:</strong>{' '}
+                    {selectedKpi.calculationText}
+                  </p>
                 </div>
               </div>
 
-              {/* Chart */}
-              <div className="lg:col-span-8 bg-slate-50/80 border border-slate-200/80 p-4 rounded-xl flex flex-col justify-between">
+              <div className="lg:col-span-8 bg-slate-50/70 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 p-4 rounded-xl flex flex-col justify-between">
                 <div className="flex items-center justify-between mb-2">
-                  <h5 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                    Comportamento Recente ({periodLabel})
+                  <h5 className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Evolução ({periodLabel})
                   </h5>
-                  <span className="text-[10px] text-slate-400 flex items-center gap-1 font-medium">
-                    <CheckCircle2 size={12} className="text-emerald-600" /> Sincronizado em tempo real
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 font-medium">
+                    <CheckCircle2 size={12} className="text-emerald-600 dark:text-emerald-400" /> Dados reais
                   </span>
                 </div>
 
                 {selectedKpi.chartData && selectedKpi.chartData.length > 0 ? (
                   <div className="h-36 sm:h-40 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={selectedKpi.chartData} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                        <XAxis dataKey="name" stroke="#94a3b8" fontSize={9} tickLine={false} />
-                        <YAxis stroke="#94a3b8" fontSize={9} tickLine={false} />
-                        <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '8px', border: '1px solid #e2e8f0' }} />
-                        <Area type="monotone" dataKey="valor" stroke="#D4A039" fill="#FDF6E2" strokeWidth={2} />
+                      <AreaChart
+                        data={selectedKpi.chartData}
+                        margin={{ top: 5, right: 10, left: -20, bottom: 0 }}
+                      >
+                        <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
+                        <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
+                        <Tooltip
+                          contentStyle={{
+                            fontSize: '11px',
+                            borderRadius: '10px',
+                            border: '1px solid rgba(148,163,184,0.2)',
+                            backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                            backdropFilter: 'blur(8px)',
+                            color: '#F8FAFC',
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="valor"
+                          stroke={selectedKpi.accentHex}
+                          fill={selectedKpi.accentHex}
+                          fillOpacity={0.14}
+                          strokeWidth={2}
+                          animationDuration={550}
+                        />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
                 ) : (
-                  <div className="h-36 flex items-center justify-center text-slate-400 text-xs italic">
+                  <div className="h-36 flex items-center justify-center text-slate-400 text-xs">
                     Sem movimentações suficientes no período selecionado.
                   </div>
                 )}

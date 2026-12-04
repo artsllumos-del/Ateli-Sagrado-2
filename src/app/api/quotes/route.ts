@@ -1,6 +1,7 @@
 import { authenticateRequest, checkRole, matchesTenant, saveDb, writeAuditLog } from '../../../lib/server/erp-backend';
 import { getPlanById } from '../../../domain/billing/plans';
 import { BillingService } from '../../../domain/billing/BillingService';
+import { getCurrentMonthLocalIso, getTodayLocalIso } from '../../../utils/date';
 
 export async function GET(request: Request) {
   const { user, tenantId, db, errorResponse } = authenticateRequest(request);
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
 
   const maxQuotes = plan.limits.maxQuotesPerMonth;
   if (maxQuotes !== -1 && maxQuotes < 9999) {
-    const currentMonth = new Date().toISOString().substring(0, 7);
+    const currentMonth = getCurrentMonthLocalIso();
     const countThisMonth = db.quotes.filter(
       (q) => matchesTenant(q, tenantId) && (q.date || q.createdAt || '').startsWith(currentMonth)
     ).length;
@@ -60,12 +61,12 @@ export async function POST(request: Request) {
     shipping: Number(shipping) || 0,
     total: Number(total) || 0,
     status: status || 'analysis',
-    date: date || new Date().toISOString().split('T')[0],
+    date: date || getTodayLocalIso(),
     createdAt: new Date().toISOString(),
   };
 
   db.quotes.push(newQuote);
   saveDb(db);
-  writeAuditLog(db, user.email, 'Orçamento gerado', `Criado orçamento para ${clientName} na unidade ${tenantId}`);
+  writeAuditLog(db, user.email, 'Orçamento gerado', `Criado orçamento para ${clientName} na unidade ${tenantId}`, tenantId);
   return Response.json(newQuote, { status: 201 });
 }

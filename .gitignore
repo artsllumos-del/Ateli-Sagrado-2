@@ -3,8 +3,7 @@ node_modules/
 .pnp
 .pnp.js
 
-# Build outputs (Next.js, Vercel, TypeScript)
-.next/
+# Build outputs (Next.js dev, Vercel, TypeScript)
 .next-dev/
 out/
 .vercel/

@@ -1,4 +1,6 @@
 import { authenticateRequest, checkRole, matchesTenant, saveDb, writeAuditLog } from '../../../../lib/server/erp-backend';
+import { addMonthsClamped, getTodayLocalIso, toDateIsoPrefix } from '../../../../utils/date';
+import { roundCurrency } from '../../../../utils/finance';
 
 export async function GET(request: Request) {
   const { user, tenantId, db, errorResponse } = authenticateRequest(request);
@@ -22,14 +24,18 @@ export async function POST(request: Request) {
   }
 
   const installmentsCount = Math.max(1, Number(totalInstallments) || 1);
-  const totalAmount = Number(amount);
-  const installmentAmount = Math.round((totalAmount / installmentsCount) * 100) / 100;
+  const totalAmount = roundCurrency(Math.max(0, Number(amount) || 0));
+  const totalCents = Math.round(totalAmount * 100);
+  const baseCents = Math.floor(totalCents / installmentsCount);
+  const remainderCents = totalCents % installmentsCount;
+
+  const todayIso = getTodayLocalIso();
+  const baseIssueIso = toDateIsoPrefix(issueDate) || todayIso;
+  const baseDueIso = toDateIsoPrefix(dueDate) || baseIssueIso;
   const created: any[] = [];
-  const baseDate = new Date(dueDate || issueDate || new Date());
 
   for (let i = 1; i <= installmentsCount; i++) {
-    const instDueDate = new Date(baseDate);
-    instDueDate.setMonth(instDueDate.getMonth() + (i - 1));
+    const instCents = baseCents + (i <= remainderCents ? 1 : 0);
     const instId = 'rec_' + Date.now() + '_' + i;
     const inst = {
       id: instId,
@@ -40,9 +46,9 @@ export async function POST(request: Request) {
       orderId,
       orderNumber,
       category: category || 'Venda',
-      issueDate: issueDate || new Date().toISOString().split('T')[0],
-      dueDate: instDueDate.toISOString().split('T')[0],
-      amount: i === installmentsCount ? Number((totalAmount - installmentAmount * (installmentsCount - 1)).toFixed(2)) : installmentAmount,
+      issueDate: baseIssueIso,
+      dueDate: addMonthsClamped(baseDueIso, i - 1),
+      amount: instCents / 100,
       receivedAmount: 0,
       installmentNumber: i,
       totalInstallments: installmentsCount,
@@ -56,6 +62,6 @@ export async function POST(request: Request) {
   }
 
   saveDb(db);
-  writeAuditLog(db, user.email, 'Conta a Receber criada', `${description} - ${installmentsCount} parcelas na unidade ${tenantId}`);
+  writeAuditLog(db, user.email, 'Conta a Receber criada', `${description} - ${installmentsCount} parcelas na unidade ${tenantId}`, tenantId);
   return Response.json(created, { status: 201 });
 }

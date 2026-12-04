@@ -1,6 +1,7 @@
 import { authenticateRequest, matchesTenant, saveDb } from '../../../../lib/server/erp-backend';
 import { getPlanById } from '../../../../domain/billing/plans';
 import { BillingService } from '../../../../domain/billing/BillingService';
+import { getCurrentMonthLocalIso } from '../../../../utils/date';
 
 export async function GET(request: Request) {
   const { tenantId, db, errorResponse } = authenticateRequest(request);
@@ -21,13 +22,13 @@ export async function GET(request: Request) {
   }
 
   const plan = getPlanById(sub.planId);
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const currentMonth = getCurrentMonthLocalIso();
 
   return Response.json({
     subscription: sub,
     plan,
     usage: {
-      ordersThisMonth: db.orders.filter((o) => matchesTenant(o, tenantId) && (o.date || o.createdAt || '').startsWith(currentMonth)).length,
+      ordersThisMonth: db.orders.filter((o) => matchesTenant(o, tenantId) && !o.isCancelled && (o.date || o.createdAt || '').startsWith(currentMonth)).length,
       quotesThisMonth: db.quotes.filter((q) => matchesTenant(q, tenantId) && (q.date || q.createdAt || '').startsWith(currentMonth)).length,
       usersCount: db.users.filter((u) => matchesTenant(u, tenantId) && !u.isAdmin && u.role !== 'ADMIN').length,
       ateliersCount: db.ateliers.filter((a) => matchesTenant(a, tenantId)).length,

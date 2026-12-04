@@ -1,26 +1,43 @@
 import { GoogleGenAI } from '@google/genai';
 import { authenticateRequest, checkRole, writeAuditLog } from '../../../../lib/server/erp-backend';
+import { getTodayLocalIso } from '../../../../utils/date';
+
+function extractBase64Payload(input: string): { mimeType: string; data: string } {
+  const dataUriMatch = input.match(/^data:([a-zA-Z0-9/+.-]+);base64,(.+)$/s);
+  if (dataUriMatch) {
+    return {
+      mimeType: dataUriMatch[1].toLowerCase(),
+      data: dataUriMatch[2].trim(),
+    };
+  }
+  return {
+    mimeType: 'image/jpeg',
+    data: input.trim(),
+  };
+}
 
 export async function POST(request: Request) {
-  const { user, db, errorResponse } = authenticateRequest(request);
+  const { user, tenantId, db, errorResponse } = authenticateRequest(request);
   if (errorResponse) return errorResponse;
   const roleError = checkRole(user, ['VENDEDOR', 'ADMIN']);
   if (roleError) return roleError;
 
   const { imageBase64 } = await request.json().catch(() => ({}));
-  if (!imageBase64) {
+  if (!imageBase64 || typeof imageBase64 !== 'string') {
     return Response.json(
       { error: 'Bad Request', message: 'Nenhuma imagem ou PDF em formato base64 fornecida.' },
       { status: 400 }
     );
   }
 
+  const { mimeType, data: rawBase64 } = extractBase64Payload(imageBase64);
+
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     const fallbackOCR = {
       vendorName: 'Beads & Cristais Importações',
-      date: new Date().toISOString().split('T')[0],
+      date: getTodayLocalIso(),
       totalAmount: 145.8,
       category: 'materiais',
       items: [
@@ -48,8 +65,8 @@ export async function POST(request: Request) {
       contents: [
         {
           inlineData: {
-            mimeType: 'image/jpeg',
-            data: String(imageBase64).replace(/^data:image\/\w+;base64,/, ''),
+            mimeType,
+            data: rawBase64,
           },
         },
         'Analise esta foto de nota fiscal, recibo ou cupom de compra de materiais ou produtos para o nosso Ateliê. Extraia em formato JSON legível os dados com a seguinte estrutura de chaves exatas:\n' +
@@ -77,7 +94,13 @@ export async function POST(request: Request) {
     const cleanJson = jsonText.trim().replace(/^```json/, '').replace(/```$/, '').trim();
     const parsedData = JSON.parse(cleanJson);
 
-    writeAuditLog(db, user.email, 'OCR Recibo Efetuado', `Lido comprovante de ${parsedData.vendorName} no valor de R$ ${parsedData.totalAmount}`);
+    writeAuditLog(
+      db,
+      user.email,
+      'OCR Recibo Efetuado',
+      `Lido comprovante de ${parsedData.vendorName} no valor de R$ ${parsedData.totalAmount}`,
+      tenantId
+    );
     return Response.json({ success: true, data: parsedData });
   } catch (error: any) {
     return Response.json(

@@ -61,7 +61,7 @@ export const InventoryBatchAdjustScreen: React.FC<InventoryBatchAdjustScreenProp
   return (
     <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
       {/* Header with Back button */}
-      <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+      <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <button
@@ -72,7 +72,7 @@ export const InventoryBatchAdjustScreen: React.FC<InventoryBatchAdjustScreenProp
               <ArrowLeft size={14} />
               Voltar ao Estoque
             </button>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tracking-tight flex items-center gap-2">
               <Package className="text-amber-600" size={24} />
               Movimentação de Estoque em Lote ({selectedItems.length} insumos selecionados)
             </h2>
@@ -95,17 +95,17 @@ export const InventoryBatchAdjustScreen: React.FC<InventoryBatchAdjustScreenProp
       {/* Main Form */}
       <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-6">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
             {/* List of Affected Items */}
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase mb-2">
                 Insumos Selecionados ({selectedItems.length})
               </label>
-              <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-2xl p-3 bg-slate-50 text-xs space-y-1.5 divide-y divide-slate-200/60 font-mono">
+              <div className="max-h-48 overflow-y-auto border border-slate-200 rounded-2xl p-3 bg-slate-50 text-xs space-y-2 divide-y divide-slate-200/60 font-mono">
                 {selectedItems.map((item) => (
-                  <div key={item.id} className="pt-1.5 first:pt-0 flex justify-between items-center text-slate-700">
-                    <span className="font-sans font-bold text-slate-900">{item.name}</span>
-                    <span className="text-slate-500 text-[11px]">
+                  <div key={item.id} className="pt-2 first:pt-0 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-0.5 text-slate-700">
+                    <span className="font-sans font-bold text-slate-900 truncate">{item.name}</span>
+                    <span className="text-slate-500 text-[11px] shrink-0">
                       Saldo: <strong>{item.quantity} {item.unit}</strong> • R$ {item.unitValue.toFixed(2)}/un
                     </span>
                   </div>
@@ -118,7 +118,7 @@ export const InventoryBatchAdjustScreen: React.FC<InventoryBatchAdjustScreenProp
               <label className="block text-xs font-bold text-slate-700">
                 Tipo de Movimentação *
               </label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                 <button
                   type="button"
                   onClick={() => setType('add')}
@@ -194,8 +194,8 @@ export const InventoryBatchAdjustScreen: React.FC<InventoryBatchAdjustScreenProp
 
         {/* Right Summary */}
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5">
-            <h4 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-5">
+            <h4 className="font-bold tracking-tight text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
               <span>Resumo da Operação em Lote</span>
               <Layers size={18} className="text-amber-600" />
             </h4>

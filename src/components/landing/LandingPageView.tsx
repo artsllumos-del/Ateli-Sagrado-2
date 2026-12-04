@@ -461,7 +461,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
             <a href="#precificacao" className="hover:text-amber-700 transition-colors">Precificação</a>
             <a href="#fluxo" className="hover:text-amber-700 transition-colors">Fluxo Integrado</a>
             <a href="#planos" className="hover:text-amber-700 transition-colors">Plano & Valores</a>
-            <a href="#faq" className="hover:text-amber-700 transition-colors">Dúvidas</a>
+            <a href="/studio" className="text-amber-700 font-semibold hover:text-amber-800 transition-colors">Studio Virtual 3D</a>
           </div>
 
           {/* Action Cluster */}
@@ -548,6 +548,14 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
               <ArrowRight size={18} className="stroke-[2.5]" />
             </button>
           </div>
+
+          <a 
+            href="/studio" 
+            className="px-6 py-3.5 rounded-full bg-white hover:bg-amber-50 border border-amber-300 text-stone-900 font-semibold text-sm transition-all hover:scale-105 flex items-center gap-2 shadow-xs"
+          >
+            <Sparkles size={16} className="text-amber-600" />
+            <span>Abrir Studio Virtual 3D</span>
+          </a>
 
           <a 
             href="#workspace" 
@@ -962,6 +970,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1599351431202-1e0f013789da?w=500&auto=format&fit=crop&q=60" 
                   alt="Bancada de montagem de terço artesanal" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -974,6 +983,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1621605815971-fbc98d6650a6?w=500&auto=format&fit=crop&q=60" 
                   alt="Crucifixos folheados a ouro 18k" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -986,6 +996,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1557862921-37829c790f19?w=500&auto=format&fit=crop&q=60" 
                   alt="Mestre artesão em produção" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -998,6 +1009,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1600180758890-6b94519a8b13?w=500&auto=format&fit=crop&q=60" 
                   alt="Ferramental de precisão" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -1010,6 +1022,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1597116648852-75764ecaf60a?w=500&auto=format&fit=crop&q=60" 
                   alt="Terço para Noivas de Alta Joalheria" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -1026,6 +1039,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1599351431202-1e0f013789da?w=500&auto=format&fit=crop&q=60" 
                   alt="Bancada de montagem" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -1037,6 +1051,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1621605815971-fbc98d6650a6?w=500&auto=format&fit=crop&q=60" 
                   alt="Crucifixos folheados" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -1048,6 +1063,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1557862921-37829c790f19?w=500&auto=format&fit=crop&q=60" 
                   alt="Mestre artesão" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">
@@ -1059,6 +1075,7 @@ export const LandingPageView: React.FC<LandingPageViewProps> = ({
                 <img 
                   src="https://images.unsplash.com/photo-1600180758890-6b94519a8b13?w=500&auto=format&fit=crop&q=60" 
                   alt="Ferramentas" 
+                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover" 
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent p-3 flex flex-col justify-end">

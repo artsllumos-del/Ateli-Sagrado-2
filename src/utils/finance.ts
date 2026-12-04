@@ -11,6 +11,8 @@
  * - Installment split distributes remainder cents to avoid any lost pennies
  */
 
+import { addDaysLocal, getTodayLocalIso, toDateIsoPrefix } from './date';
+
 /**
  * Rounds a monetary number to exactly 2 decimal places with EPSILON protection against IEEE-754 precision issues.
  */
@@ -29,12 +31,107 @@ export function roundQty(value: number, decimals: number = 2): number {
 }
 
 /**
+ * Parses localized numeric / currency strings (both Brazilian "1.234,56" / "R$ -45,90" and US "1,234.56" / "123.45").
+ */
+export function parseLocalizedNumber(value: unknown, fallback: number = 0): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'number') return isNaN(value) || !isFinite(value) ? fallback : value;
+
+  let raw = String(value).trim();
+  if (!raw) return fallback;
+
+  // Handle accounting parentheses e.g. "(150,00)" -> "-150,00"
+  const isParenNegative = raw.startsWith('(') && raw.endsWith(')');
+  if (isParenNegative) {
+    raw = '-' + raw.slice(1, -1).trim();
+  }
+
+  // Strip currency symbols and spaces while keeping digits, signs, dots and commas
+  raw = raw.replace(/[R$\s\u00A0]/g, '').replace(/[^0-9.,+-]/g, '');
+  if (!raw || raw === '-' || raw === '+') return fallback;
+
+  const lastComma = raw.lastIndexOf(',');
+  const lastDot = raw.lastIndexOf('.');
+
+  let normalized = raw;
+  if (lastComma !== -1 && lastDot !== -1) {
+    // Both present: whichever separator appears last is the decimal separator
+    if (lastComma > lastDot) {
+      normalized = raw.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      normalized = raw.replace(/,/g, '');
+    }
+  } else if (lastComma !== -1) {
+    // Only commas: treat single trailing comma (or comma with <= 2 digits) as decimal separator
+    const parts = raw.split(',');
+    if (parts.length > 2) {
+      const dec = parts.pop()!;
+      normalized = parts.join('') + '.' + dec;
+    } else {
+      normalized = raw.replace(',', '.');
+    }
+  } else if (lastDot !== -1) {
+    // Multiple dots (e.g. "1.234.567"): strip thousands dots
+    const parts = raw.split('.');
+    if (parts.length > 2) {
+      const dec = parts.pop()!;
+      normalized = parts.join('') + '.' + dec;
+    }
+  }
+
+  const parsed = parseFloat(normalized);
+  return isNaN(parsed) || !isFinite(parsed) ? fallback : parsed;
+}
+
+/**
+ * Parses a single CSV line respecting RFC-4180 quotes and auto-detecting `;` vs `,` delimiter.
+ */
+export function parseCsvLine(line: string, delimiter?: string): string[] {
+  const cleanLine = line.replace(/\r$/, '');
+  if (!delimiter) {
+    let inQuotes = false;
+    let semicolons = 0;
+    let commas = 0;
+    for (let i = 0; i < cleanLine.length; i++) {
+      const ch = cleanLine[i];
+      if (ch === '"') inQuotes = !inQuotes;
+      else if (!inQuotes) {
+        if (ch === ';') semicolons++;
+        else if (ch === ',') commas++;
+      }
+    }
+    delimiter = semicolons >= commas && semicolons > 0 ? ';' : ',';
+  }
+
+  const fields: string[] = [];
+  let current = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < cleanLine.length; i++) {
+    const ch = cleanLine[i];
+    if (ch === '"') {
+      if (inQuotes && cleanLine[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      fields.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  fields.push(current.trim());
+  return fields;
+}
+
+/**
  * Safely sanitizes any value into a finite number.
  */
 export function safeNumber(value: any, fallback: number = 0): number {
-  if (value === null || value === undefined || value === '') return fallback;
-  const num = typeof value === 'number' ? value : parseFloat(String(value).replace(',', '.'));
-  return isNaN(num) || !isFinite(num) ? fallback : num;
+  return parseLocalizedNumber(value, fallback);
 }
 
 /**
@@ -187,13 +284,13 @@ export function calculateInstallments(
 ): Installment[] {
   const safeTotal = roundCurrency(Math.max(0, safeNumber(totalAmount, 0)));
   const count = Math.max(1, Math.min(36, Math.floor(safeNumber(installmentCount, 1))));
+  const baseIso = toDateIsoPrefix(startDateStr) || getTodayLocalIso();
 
   if (count === 1) {
-    const baseDate = startDateStr ? new Date(startDateStr + 'T12:00:00') : new Date();
     return [{
       installmentNumber: 1,
       value: safeTotal,
-      dueDate: baseDate.toISOString().split('T')[0]
+      dueDate: baseIso
     }];
   }
 
@@ -202,19 +299,16 @@ export function calculateInstallments(
   const baseCents = Math.floor(totalCents / count);
   const remainderCents = totalCents % count;
 
-  const baseDate = startDateStr ? new Date(startDateStr + 'T12:00:00') : new Date();
   const installments: Installment[] = [];
 
   for (let i = 0; i < count; i++) {
     // Distribute 1 extra cent to the first remainderCents installments
     const itemCents = baseCents + (i < remainderCents ? 1 : 0);
-    const itemDate = new Date(baseDate);
-    itemDate.setDate(baseDate.getDate() + (i * intervalDays));
 
     installments.push({
       installmentNumber: i + 1,
       value: itemCents / 100,
-      dueDate: itemDate.toISOString().split('T')[0]
+      dueDate: addDaysLocal(baseIso, i * intervalDays)
     });
   }
 

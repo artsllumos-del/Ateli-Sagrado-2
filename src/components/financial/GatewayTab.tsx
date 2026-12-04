@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDb } from '../../context/DbContext';
 import { OnlinePaymentCharge } from '../../types/erp';
 import { 
@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { toast } from '../Toast';
 import { Pagination } from '../Pagination';
+import { MotionReveal, AnimatedMetric } from '../ui/MotionPrimitives';
 
 interface GatewayTabProps {
   initialReceivableToCharge?: {
@@ -53,6 +54,20 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
   const [gwPixKey, setGwPixKey] = useState(paymentConfig.pixKey || 'pix@ateliesagrado.com.br');
   const [gwAutoReconcile, setGwAutoReconcile] = useState(paymentConfig.autoReconcile ?? true);
   const [gwSandbox, setGwSandbox] = useState(paymentConfig.sandbox ?? true);
+
+  useEffect(() => {
+    setGwEnabled(paymentConfig.enabled ?? true);
+    setGwProvider(paymentConfig.gateway || 'pix_bacen');
+    setGwPixKey(paymentConfig.pixKey || 'pix@ateliesagrado.com.br');
+    setGwAutoReconcile(paymentConfig.autoReconcile ?? true);
+    setGwSandbox(paymentConfig.sandbox ?? true);
+  }, [
+    paymentConfig.enabled,
+    paymentConfig.gateway,
+    paymentConfig.pixKey,
+    paymentConfig.autoReconcile,
+    paymentConfig.sandbox,
+  ]);
 
   const filteredCharges = paymentCharges.filter(c => {
     if (filterStatus !== 'all' && c.status !== filterStatus) return false;
@@ -157,32 +172,32 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
   };
 
   return (
-    <div className="space-y-6 animate-slide-in-up">
+    <div className="space-y-6">
       {/* Gateway Status Header */}
-      <div className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="p-3 bg-gold-500/10 text-gold-600 rounded-xl">
+      <MotionReveal className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="p-3 bg-gold-500/10 text-gold-600 rounded-xl shrink-0">
             <Zap size={24} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base font-bold text-slate-900">Integração de Pagamentos Online & PIX</h3>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase shrink-0 ${
                 paymentConfig.sandbox ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
               }`}>
                 {paymentConfig.sandbox ? 'Ambiente de Teste (Sandbox)' : 'Produção Ativa'}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Gateway ativo: <strong className="text-slate-800 capitalize">{paymentConfig.gateway?.replace('_', ' ') || 'PIX Bacen'}</strong> • Chave PIX: <span className="font-mono">{paymentConfig.pixKey || 'pix@ateliesagrado.com.br'}</span>
+            <p className="text-xs text-slate-500 mt-1 break-words">
+              Gateway ativo: <strong className="text-slate-800 capitalize">{paymentConfig.gateway?.replace('_', ' ') || 'PIX Bacen'}</strong> • Chave PIX: <span className="font-mono break-all">{paymentConfig.pixKey || 'pix@ateliesagrado.com.br'}</span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
           <button
             onClick={() => setShowConfigModal(true)}
-            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer transition-all active:scale-98"
+            className="min-h-[40px] justify-center px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer transition-all active:scale-98"
           >
             <Settings size={14} />
             <span>Configurar Gateway</span>
@@ -192,50 +207,50 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
               setCreatedChargeResult(null);
               setShowNewChargeModal(true);
             }}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-98 shadow-xs"
+            className="min-h-[40px] justify-center px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-98 shadow-xs"
           >
             <Plus size={14} />
             <span>Nova Cobrança Online</span>
           </button>
         </div>
-      </div>
+      </MotionReveal>
 
       {/* KPI Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-xs">
+      <MotionReveal delay={0.05} className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-xs erp-card-hover">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Liquidado via Gateway</span>
-          <h4 className="text-2xl font-bold font-mono text-emerald-600 mt-1">
-            R$ {totalProcessed.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <h4 className="text-2xl font-bold font-mono tabular-nums text-emerald-600 mt-1">
+            <AnimatedMetric value={`R$ ${totalProcessed.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
           </h4>
           <span className="text-xs text-slate-500 mt-1 block">Reconciliado automaticamente no caixa</span>
         </div>
 
-        <div className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-xs">
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-xs erp-card-hover">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Cobranças Pendentes no Checkout</span>
-          <h4 className="text-2xl font-bold font-mono text-amber-600 mt-1">
-            R$ {totalPending.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+          <h4 className="text-2xl font-bold font-mono tabular-nums text-amber-600 mt-1">
+            <AnimatedMetric value={`R$ ${totalPending.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} />
           </h4>
           <span className="text-xs text-slate-500 mt-1 block">Aguardando leitura do PIX / cartão</span>
         </div>
 
-        <div className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-xs">
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-xs erp-card-hover">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Segurança & Idempotência</span>
           <h4 className="text-lg font-bold text-slate-900 mt-1 flex items-center gap-1.5">
-            <ShieldCheck size={20} className="text-emerald-600" />
+            <ShieldCheck size={20} className="text-emerald-600 shrink-0" />
             Anti-Duplicação Ativo
           </h4>
           <span className="text-xs text-slate-500 mt-1 block">Webhooks idempotentes via UUID</span>
         </div>
-      </div>
+      </MotionReveal>
 
       {/* Filter Tabs */}
-      <div className="flex items-center justify-between bg-white border border-slate-200/85 p-4 rounded-2xl shadow-xs">
-        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/85 p-3.5 sm:p-4 rounded-2xl shadow-xs">
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 overflow-x-auto no-scrollbar w-full sm:w-auto">
           {(['all', 'pending', 'paid', 'refunded'] as const).map(st => (
             <button
               key={st}
-              onClick={() => setFilterStatus(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              onClick={() => { setFilterStatus(st); setChargesPage(1); }}
+              className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 filterStatus === st ? 'bg-white text-slate-950 shadow-xs' : 'text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -246,14 +261,111 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
             </button>
           ))}
         </div>
-        <span className="text-xs text-slate-400 font-mono">
+        <span className="text-xs text-slate-400 font-mono self-end sm:self-auto shrink-0">
           {filteredCharges.length} registro(s)
         </span>
       </div>
 
-      {/* Charges Table */}
+      {/* Charges List (Mobile Cards + Desktop Table) */}
       <div className="bg-white border border-slate-200/85 rounded-2xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
+        {/* Mobile Cards (< md) */}
+        <div className="block md:hidden divide-y divide-slate-100">
+          {paginatedCharges.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-400">
+              Nenhuma transação online registrada. Crie uma nova cobrança acima.
+            </div>
+          ) : (
+            paginatedCharges.map(charge => (
+              <div key={charge.id} className="p-4 space-y-3 erp-card-hover">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-xs text-slate-900">#{charge.id}</span>
+                      <span className="inline-flex items-center gap-1 uppercase font-bold text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                        {charge.method === 'pix' && <QrCode size={10} className="text-emerald-600" />}
+                        {charge.method === 'credit_card' && <CreditCard size={10} className="text-blue-600" />}
+                        {charge.method === 'bank_slip' && <FileText size={10} className="text-amber-600" />}
+                        {charge.method}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-sm text-slate-900 truncate mt-1">{charge.customerName}</p>
+                    <p className="text-[11px] font-mono text-slate-400">
+                      {new Date(charge.createdAt).toLocaleString('pt-BR')}
+                      {charge.customerDocument ? ` • ${charge.customerDocument}` : ''}
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    {charge.status === 'paid' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 size={11} /> Pago
+                      </span>
+                    ) : charge.status === 'refunded' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                        <RotateCcw size={11} /> Estornado
+                      </span>
+                    ) : charge.status === 'cancelled' ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                        Cancelado
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                        <Clock size={11} /> Pendente
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                  <div>
+                    <span className="text-[10px] text-slate-400 block uppercase">Valor</span>
+                    <span className="font-mono font-bold text-base text-slate-900 tabular-nums">
+                      R$ {charge.amount.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {charge.status === 'pending' && (
+                      <button
+                        onClick={() => handleSimulateWebhook(charge.id)}
+                        disabled={activeWebhookSimulatingId === charge.id}
+                        className="min-h-[36px] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
+                      >
+                        <Send size={12} />
+                        <span>{activeWebhookSimulatingId === charge.id ? 'Disparando...' : 'Simular Webhook'}</span>
+                      </button>
+                    )}
+
+                    {charge.status === 'paid' && (
+                      <button
+                        onClick={() => setRefundModalCharge(charge)}
+                        className="min-h-[36px] px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Estornar</span>
+                      </button>
+                    )}
+
+                    {charge.pixCopyPaste && (
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(charge.pixCopyPaste!);
+                          toast.success('Código PIX Copia e Cola copiado!');
+                        }}
+                        className="w-9 h-9 flex items-center justify-center text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                        title="Copiar Chave PIX"
+                      >
+                        <Copy size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table (>= md) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-150 bg-slate-50/75 text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -445,13 +557,13 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                   )}
                 </div>
 
-                <div className="flex justify-between items-center pt-2">
+                <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2.5 pt-2">
                   <button
                     onClick={() => {
                       handleSimulateWebhook(createdChargeResult.id);
                       setShowNewChargeModal(false);
                     }}
-                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[40px] justify-center px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send size={13} />
                     <span>Simular Pagamento Imediato</span>
@@ -459,7 +571,7 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
 
                   <button
                     onClick={() => setShowNewChargeModal(false)}
-                    className="px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                    className="min-h-[40px] px-4 py-2 border border-slate-200 text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
                   >
                     Fechar
                   </button>
@@ -490,7 +602,7 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Nome do Cliente *</label>
                     <input
@@ -515,7 +627,7 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Valor (R$) *</label>
                     <input
@@ -560,18 +672,18 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-150 flex justify-end gap-3">
+                <div className="pt-3 border-t border-slate-150 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
                   <button
                     type="button"
                     onClick={() => setShowNewChargeModal(false)}
-                    className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                    className="w-full sm:w-auto min-h-[40px] px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={isGenerating}
-                    className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                    className="w-full sm:w-auto min-h-[40px] justify-center px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                   >
                     <Zap size={14} />
                     <span>{isGenerating ? 'Gerando...' : 'Gerar Cobrança'}</span>
@@ -650,17 +762,17 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                 </label>
               </div>
 
-              <div className="pt-3 border-t border-slate-150 flex justify-end gap-3">
+              <div className="pt-3 border-t border-slate-150 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setShowConfigModal(false)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  className="w-full sm:w-auto min-h-[40px] px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Salvar Configurações
                 </button>
@@ -705,18 +817,18 @@ export const GatewayTab: React.FC<GatewayTabProps> = ({ initialReceivableToCharg
                 />
               </div>
 
-              <div className="pt-3 border-t border-slate-150 flex justify-end gap-3">
+              <div className="pt-3 border-t border-slate-150 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
                 <button
                   type="button"
                   onClick={() => setRefundModalCharge(null)}
-                  className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                  className="w-full sm:w-auto min-h-[40px] px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50 cursor-pointer"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
                   disabled={isRefunding}
-                  className="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="w-full sm:w-auto min-h-[40px] justify-center px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
                 >
                   {isRefunding ? 'Processando...' : (
                     <>

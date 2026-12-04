@@ -30,7 +30,7 @@ function mapSupabaseUser(supaUser: User): UserAccount {
     emailVerified: Boolean(supaUser.email_confirmed_at),
     twoFactorEnabled: false,
     createdAt: supaUser.created_at,
-    lastLoginAt: supaUser.last_sign_in_at,
+    lastLoginAt: supaUser.last_sign_in_at || supaUser.created_at || new Date().toISOString(),
   };
 }
 

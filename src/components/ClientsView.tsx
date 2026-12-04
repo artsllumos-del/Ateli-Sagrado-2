@@ -10,6 +10,8 @@ import {
 import { toast } from './Toast';
 import { Pagination } from './Pagination';
 import { ConfirmDialog, PageHeader, FilterBar, EmptyState, Button, Badge } from './ui';
+import { MotionReveal } from './ui/MotionPrimitives';
+import { formatDateBR } from '../utils/date';
 
 // Brazilian Zip Code (CEP) API fetch helper
 const fetchCepData = async (cep: string) => {
@@ -130,15 +132,16 @@ export const ClientsView: React.FC = () => {
   // Client History calculations
   const getClientStats = (clientId: string) => {
     const clientOrders = orders.filter(o => !o.isDeleted && o.clientId === clientId);
+    const activeClientOrders = clientOrders.filter(o => !o.isCancelled && o.status !== 'cancelled');
     const clientQuotes = quotes.filter(q => !q.isDeleted && q.clientId === clientId);
-    const totalSpent = clientOrders.reduce((sum, o) => sum + o.totalValue, 0);
-    const ticketMedio = clientOrders.length > 0 ? totalSpent / clientOrders.length : 0;
-    const openValue = clientOrders
+    const totalSpent = activeClientOrders.reduce((sum, o) => sum + o.totalValue, 0);
+    const ticketMedio = activeClientOrders.length > 0 ? totalSpent / activeClientOrders.length : 0;
+    const openValue = activeClientOrders
       .filter(o => o.status !== 'completed')
       .reduce((sum, o) => sum + o.totalValue, 0);
 
     return {
-      ordersCount: clientOrders.length,
+      ordersCount: activeClientOrders.length,
       quotesCount: clientQuotes.length,
       totalSpent,
       ticketMedio,
@@ -185,8 +188,8 @@ export const ClientsView: React.FC = () => {
       responsavel: client.responsavel || ''
     });
 
-    // Populate addresses list
-    const initialAddresses = client.addresses || [];
+    // Populate addresses list without mutating client object
+    const initialAddresses = [...(client.addresses || [])];
     if (initialAddresses.length === 0 && client.street) {
       initialAddresses.push({
         id: 'legacy-main',
@@ -368,7 +371,7 @@ export const ClientsView: React.FC = () => {
     setAddressesList(prev => {
       const filtered = prev.filter(a => a.id !== id);
       if (filtered.length > 0 && !filtered.some(a => a.isMain)) {
-        filtered[0].isMain = true;
+        filtered[0] = { ...filtered[0], isMain: true };
       }
       return filtered;
     });
@@ -504,13 +507,14 @@ export const ClientsView: React.FC = () => {
           />
 
           {/* Grid list of Clients */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <MotionReveal>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
             {paginatedClients.map(client => {
               const stats = getClientStats(client.id);
               const mainAddr = client.addresses?.find(a => a.isMain) || client;
 
               return (
-                <div key={client.id} className="bg-white border border-slate-150 rounded-2xl p-5 shadow-xs hover:shadow-sm transition-all flex flex-col justify-between space-y-4">
+                <div key={client.id} className="bg-white border border-slate-150 rounded-2xl p-4 sm:p-5 shadow-xs erp-card-hover transition-all flex flex-col justify-between space-y-4">
                   <div>
                     {/* Badge type header */}
                     <div className="flex justify-between items-center">
@@ -581,25 +585,27 @@ export const ClientsView: React.FC = () => {
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                     <button
                       onClick={() => handleViewDetail(client)}
-                      className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-650 rounded-lg flex items-center gap-1 cursor-pointer transition-all active:scale-95 shadow-3xs"
+                      className="min-h-[36px] px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-650 rounded-xl flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 shadow-3xs"
                     >
-                      <Eye size={12} /> Ver Histórico
+                      <Eye size={13} /> Ver Histórico
                     </button>
 
                     <div className="flex gap-1.5">
                       <button
                         onClick={() => handleOpenEdit(client)}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-650 hover:text-amber-600 cursor-pointer transition-all duration-200 active:scale-95"
+                        className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-650 hover:text-amber-600 cursor-pointer transition-all duration-200 active:scale-95"
                         title="Editar"
+                        aria-label="Editar cliente"
                       >
-                        <Edit3 size={12} />
+                        <Edit3 size={14} />
                       </button>
                       <button
                         onClick={() => handleDeleteTrigger(client)}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-650 hover:text-rose-600 cursor-pointer transition-all duration-200 active:scale-95"
+                        className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 hover:bg-rose-50 text-slate-650 hover:text-rose-600 cursor-pointer transition-all duration-200 active:scale-95"
                         title="Excluir"
+                        aria-label="Arquivar cliente"
                       >
-                        <Trash2 size={12} />
+                        <Trash2 size={14} />
                       </button>
                     </div>
                   </div>
@@ -619,6 +625,7 @@ export const ClientsView: React.FC = () => {
               </div>
             )}
           </div>
+          </MotionReveal>
 
           {/* Standardized Pagination */}
           <Pagination
@@ -639,16 +646,17 @@ export const ClientsView: React.FC = () => {
       {(activeScreen === 'add' || activeScreen === 'edit') && (
         <div className="bg-white border border-slate-150 rounded-2xl p-4 sm:p-6 space-y-6 shadow-xs max-w-4xl mx-auto animate-slide-in-up">
           {/* Page Title & Back Button */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-all active:scale-95 shadow-3xs"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-all active:scale-95 shadow-3xs shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="font-serif font-bold text-base sm:text-lg text-slate-900">
+              <div className="min-w-0">
+                <h3 className="font-serif font-bold text-base sm:text-lg text-slate-900 truncate">
                   {activeScreen === 'add' ? 'Cadastrar Novo Cliente' : 'Editar Ficha Cadastral'}
                 </h3>
                 <p className="text-[10.5px] text-slate-500">Mantenha seu CRM de vendas atualizado</p>
@@ -657,7 +665,7 @@ export const ClientsView: React.FC = () => {
             
             <button
               onClick={() => setActiveScreen('list')}
-              className="text-xs font-bold text-slate-450 hover:text-slate-600 cursor-pointer flex items-center gap-1.5"
+              className="hidden sm:flex text-xs font-bold text-slate-450 hover:text-slate-600 cursor-pointer items-center gap-1.5"
             >
               Voltar sem salvar
             </button>
@@ -665,7 +673,7 @@ export const ClientsView: React.FC = () => {
 
           <form onSubmit={activeScreen === 'add' ? handleSaveAdd : handleSaveEdit} className="space-y-6 text-xs">
             {/* PF vs PJ Selector */}
-            <div className="bg-slate-50 p-1.5 rounded-xl border border-slate-200/60 max-w-xs flex gap-1">
+            <div className="bg-slate-50 p-1.5 rounded-xl border border-slate-200/60 w-full sm:max-w-xs flex gap-1">
               <button
                 type="button"
                 onClick={() => setFormType('PF')}
@@ -688,7 +696,7 @@ export const ClientsView: React.FC = () => {
 
             {/* General Identity Info block */}
             <div className="space-y-4">
-              <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-1.5 border-b border-slate-100 pb-2">
+              <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-1.5 border-b border-slate-100 pb-2">
                 <Users size={15} className="text-amber-500" /> Identificação e Contato
               </h4>
 
@@ -793,7 +801,7 @@ export const ClientsView: React.FC = () => {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1.5">Telefone Comercial</label>
                     <input
@@ -801,7 +809,7 @@ export const ClientsView: React.FC = () => {
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                       placeholder="(11) 4500-0000"
-                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-850 focus:ring-2 focus:ring-amber-500/10 focus:outline-none"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-850 focus:ring-2 focus:ring-amber-500/10 focus:outline-none"
                     />
                   </div>
                   <div>
@@ -811,7 +819,7 @@ export const ClientsView: React.FC = () => {
                       value={formData.whatsapp}
                       onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
                       placeholder="(11) 98765-4321"
-                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-white text-slate-850 font-mono focus:ring-2 focus:ring-amber-500/10 focus:outline-none"
+                      className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-slate-200 bg-white text-slate-850 font-mono focus:ring-2 focus:ring-amber-500/10 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -820,7 +828,7 @@ export const ClientsView: React.FC = () => {
 
             {/* MULTIPLE ADDRESSES CRM PANEL */}
             <div className="space-y-4 pt-4 border-t border-slate-100">
-              <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-1.5 border-b border-slate-100 pb-2">
+              <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-1.5 border-b border-slate-100 pb-2">
                 <MapPin size={15} className="text-amber-500" /> Endereços para Remessa / Logística
               </h4>
 
@@ -849,12 +857,12 @@ export const ClientsView: React.FC = () => {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
+                    <div className="flex items-center gap-2 self-start sm:self-center shrink-0 flex-wrap">
                       {!addr.isMain && (
                         <button
                           type="button"
                           onClick={() => handleSetMainAddress(addr.id)}
-                          className="px-2.5 py-1 rounded bg-white hover:bg-slate-50 border border-slate-200 text-slate-650 hover:text-amber-600 font-bold transition-all active:scale-95 text-[10px]"
+                          className="min-h-[36px] px-3 py-1 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-650 hover:text-amber-600 font-bold transition-all active:scale-95 text-[10px]"
                         >
                           Definir Principal
                         </button>
@@ -862,18 +870,20 @@ export const ClientsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleEditAddressFromList(addr)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-amber-600 cursor-pointer transition-all active:scale-95"
+                        className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-amber-600 cursor-pointer transition-all active:scale-95"
                         title="Editar"
+                        aria-label="Editar endereço"
                       >
-                        <Edit3 size={11} />
+                        <Edit3 size={13} />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRemoveAddressFromList(addr.id)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 cursor-pointer transition-all active:scale-95"
+                        className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-600 cursor-pointer transition-all active:scale-95"
                         title="Excluir"
+                        aria-label="Excluir endereço"
                       >
-                        <Trash2 size={11} />
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
@@ -889,7 +899,7 @@ export const ClientsView: React.FC = () => {
               {/* Subform block for entering another address */}
               <div className="bg-slate-50/40 border border-slate-200/80 p-5 rounded-2xl space-y-4">
                 <div className="flex justify-between items-center border-b border-slate-100 pb-2">
-                  <h5 className="font-serif font-bold text-xs text-slate-800">
+                  <h5 className="font-bold tracking-tight text-xs text-slate-800">
                     {editingAddressId ? '📝 Editar Endereço da Lista' : '➕ Adicionar Novo Endereço'}
                   </h5>
                   {editingAddressId && (
@@ -940,13 +950,13 @@ export const ClientsView: React.FC = () => {
                     </select>
                   </div>
 
-                  <div className="flex items-center pt-5 pl-2">
-                    <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-semibold text-[11px]">
+                  <div className="flex items-center pt-1 sm:pt-5 sm:pl-2">
+                    <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-semibold text-[11px] py-1">
                       <input
                         type="checkbox"
                         checked={addressIsMain}
                         onChange={(e) => setAddressIsMain(e.target.checked)}
-                        className="rounded border-slate-300 text-amber-500 focus:ring-amber-500/20 w-3.5 h-3.5 cursor-pointer"
+                        className="rounded border-slate-300 text-amber-500 focus:ring-amber-500/20 w-4 h-4 cursor-pointer"
                       />
                       Definir como entrega principal
                     </label>
@@ -1056,25 +1066,26 @@ export const ClientsView: React.FC = () => {
 
       {/* 3. DETAIL VIEW SCREEN */}
       {activeScreen === 'detail' && selectedClient && (
-        <div className="bg-white border border-slate-150 rounded-2xl p-6 space-y-6 shadow-xs max-w-4xl mx-auto animate-slide-in-up">
+        <div className="bg-white border border-slate-150 rounded-2xl p-4 sm:p-6 space-y-6 shadow-xs max-w-4xl mx-auto animate-slide-in-up">
           {/* Header page details */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-all active:scale-95 shadow-3xs"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-all active:scale-95 shadow-3xs shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="font-serif font-bold text-lg text-slate-900">Histórico & Dossiê do Cliente</h3>
+              <div className="min-w-0">
+                <h3 className="font-bold tracking-tight text-base sm:text-lg text-slate-900 truncate">Histórico & Dossiê do Cliente</h3>
                 <p className="text-[10.5px] text-slate-500">Visualização de compras, pedidos e endereços</p>
               </div>
             </div>
             
             <button
               onClick={() => setActiveScreen('list')}
-              className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs flex items-center gap-1.5"
+              className="hidden sm:flex px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs items-center gap-1.5"
             >
               Voltar ao Catálogo
             </button>
@@ -1093,7 +1104,7 @@ export const ClientsView: React.FC = () => {
                   ID: {selectedClient.id.substring(7, 12)}
                 </span>
               </div>
-              <h4 className="font-serif font-bold text-base text-slate-900 leading-tight">{selectedClient.name}</h4>
+              <h4 className="font-bold tracking-tight text-base text-slate-900 leading-tight">{selectedClient.name}</h4>
               {selectedClient.nomeFantasia && (
                 <p className="text-xs text-slate-500 font-semibold">{selectedClient.nomeFantasia}</p>
               )}
@@ -1116,7 +1127,7 @@ export const ClientsView: React.FC = () => {
 
             {/* Address Overview List */}
             <div className="space-y-3 border-t md:border-t-0 md:border-l border-slate-200/70 pt-4 md:pt-0 md:pl-6">
-              <h5 className="font-serif font-bold text-xs text-slate-800 flex items-center gap-1">
+              <h5 className="font-bold tracking-tight text-xs text-slate-800 flex items-center gap-1">
                 <MapPin size={13} className="text-amber-500" /> Endereços de Remessa ({selectedClient.addresses?.length || 1})
               </h5>
               
@@ -1157,31 +1168,31 @@ export const ClientsView: React.FC = () => {
           </div>
 
           {/* Detailed Financial Stats Panel */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-slate-50 border border-slate-150 p-4.5 rounded-2xl">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
+            <div className="bg-slate-50 border border-slate-150 p-4 rounded-2xl">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Pedidos Realizados</span>
-              <span className="text-xl font-black text-slate-900 block mt-1.5 font-mono">
+              <span className="text-lg sm:text-xl font-black text-slate-900 block mt-1.5 font-mono tabular-nums">
                 {getClientStats(selectedClient.id).ordersCount}
               </span>
               <p className="text-[10px] text-slate-400 mt-1">Acúmulo histórico de vendas</p>
             </div>
-            <div className="bg-slate-50 border border-slate-150 p-4.5 rounded-2xl">
+            <div className="bg-slate-50 border border-slate-150 p-4 rounded-2xl">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Total Comprado</span>
-              <span className="text-xl font-black text-amber-600 block mt-1.5 font-mono">
+              <span className="text-lg sm:text-xl font-black text-amber-600 block mt-1.5 font-mono tabular-nums truncate">
                 R$ {getClientStats(selectedClient.id).totalSpent.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </span>
               <p className="text-[10px] text-slate-400 mt-1">Faturamento total gerado</p>
             </div>
-            <div className="bg-slate-50 border border-slate-150 p-4.5 rounded-2xl">
+            <div className="bg-slate-50 border border-slate-150 p-4 rounded-2xl">
               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Ticket Médio</span>
-              <span className="text-xl font-black text-slate-900 block mt-1.5 font-mono">
+              <span className="text-lg sm:text-xl font-black text-slate-900 block mt-1.5 font-mono tabular-nums truncate">
                 R$ {getClientStats(selectedClient.id).ticketMedio.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </span>
               <p className="text-[10px] text-slate-400 mt-1">Valor médio por pedido</p>
             </div>
-            <div className="bg-slate-50 border border-slate-150 p-4.5 rounded-2xl">
+            <div className="bg-slate-50 border border-slate-150 p-4 rounded-2xl">
               <span className="text-[9px] font-bold text-rose-500 uppercase tracking-wider block">Saldo em Aberto</span>
-              <span className="text-xl font-black text-rose-600 block mt-1.5 font-mono">
+              <span className="text-lg sm:text-xl font-black text-rose-600 block mt-1.5 font-mono tabular-nums truncate">
                 R$ {getClientStats(selectedClient.id).openValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
               </span>
               <p className="text-[10px] text-rose-500 mt-1">Pedidos pendentes de conclusão</p>
@@ -1189,23 +1200,25 @@ export const ClientsView: React.FC = () => {
           </div>
 
           {/* Core Orders & Quotes list history */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 text-xs">
             {/* Orders History Panel */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 space-y-4 shadow-3xs">
-              <h4 className="font-serif font-bold text-sm text-slate-900 uppercase tracking-tight flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-150 space-y-4 shadow-3xs">
+              <h4 className="font-bold tracking-tight text-sm text-slate-900 uppercase flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
                 <ShoppingBag size={14} className="text-amber-500" /> Histórico de Pedidos ({getClientStats(selectedClient.id).ordersCount})
               </h4>
               
               <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {getClientStats(selectedClient.id).orders.map(order => (
-                  <div key={order.id} className="flex justify-between items-center p-3 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors">
-                    <div>
-                      <p className="font-bold text-slate-800">{order.orderNumber}</p>
-                      <p className="text-[10px] text-slate-450 mt-0.5">Vencimento: {order.dueDate} | Progresso: {order.productionProgress}%</p>
+                  <div key={order.id} className="flex justify-between items-center gap-3 p-3 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-slate-800 truncate">{order.orderNumber}</p>
+                      <p className="text-[10px] text-slate-450 mt-0.5 truncate">Vencimento: {formatDateBR(order.dueDate, 'S/D')} | {order.productionProgress}%</p>
                     </div>
-                    <div className="text-right">
-                      <p className="font-bold font-mono text-slate-800">R$ {order.totalValue.toFixed(2)}</p>
-                      <span className="inline-block px-1.5 py-0.5 mt-1 rounded bg-amber-500/10 text-[9px] font-bold uppercase text-amber-700">{order.status}</span>
+                    <div className="text-right shrink-0">
+                      <p className="font-bold font-mono tabular-nums text-slate-800">R$ {order.totalValue.toFixed(2)}</p>
+                      <span className={`inline-block px-1.5 py-0.5 mt-1 rounded text-[9px] font-bold uppercase ${order.isCancelled || order.status === 'cancelled' ? 'bg-rose-50 text-rose-700' : 'bg-amber-500/10 text-amber-700'}`}>
+                        {order.isCancelled || order.status === 'cancelled' ? 'Cancelado' : order.status}
+                      </span>
                     </div>
                   </div>
                 ))}
@@ -1218,20 +1231,20 @@ export const ClientsView: React.FC = () => {
             </div>
 
             {/* Quotes History Panel */}
-            <div className="bg-white p-5 rounded-2xl border border-slate-150 space-y-4 shadow-3xs">
-              <h4 className="font-serif font-bold text-sm text-slate-900 uppercase tracking-tight flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
+            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-150 space-y-4 shadow-3xs">
+              <h4 className="font-bold tracking-tight text-sm text-slate-900 uppercase flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
                 <FileText size={14} className="text-amber-500" /> Histórico de Orçamentos ({getClientStats(selectedClient.id).quotesCount})
               </h4>
               
               <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
                 {getClientStats(selectedClient.id).quotes.map(quote => (
-                  <div key={quote.id} className="flex justify-between items-center p-3 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors">
-                    <div>
-                      <p className="font-bold text-slate-800">Orçamento #{quote.id.substring(6, 11).toUpperCase()}</p>
-                      <p className="text-[10px] text-slate-450 mt-0.5">Emissão: {quote.date}</p>
+                  <div key={quote.id} className="flex justify-between items-center gap-3 p-3 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition-colors">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-slate-800 truncate">Orçamento #{quote.id.substring(6, 11).toUpperCase()}</p>
+                      <p className="text-[10px] text-slate-450 mt-0.5">Emissão: {formatDateBR(quote.date, 'S/D')}</p>
                     </div>
-                    <div className="text-right">
-                      <p className="font-bold font-mono text-slate-800">R$ {quote.total.toFixed(2)}</p>
+                    <div className="text-right shrink-0">
+                      <p className="font-bold font-mono tabular-nums text-slate-800">R$ {quote.total.toFixed(2)}</p>
                       <span className="inline-block px-1.5 py-0.5 mt-1 rounded bg-indigo-500/10 text-[9px] font-bold uppercase text-indigo-700">{quote.status}</span>
                     </div>
                   </div>
@@ -1246,10 +1259,10 @@ export const ClientsView: React.FC = () => {
           </div>
 
           {/* Footer Back */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end bg-slate-50 p-4 -mx-6 -mb-6 rounded-b-2xl">
+          <div className="pt-4 border-t border-slate-100 flex items-center justify-end bg-slate-50 p-4 -mx-4 sm:-mx-6 -mb-4 sm:-mb-6 rounded-b-2xl">
             <button
               onClick={() => setActiveScreen('list')}
-              className="px-5 py-2.5 bg-gradient-to-br from-ink-900 to-slate-800 text-white hover:opacity-95 rounded-xl font-bold cursor-pointer transition-all active:scale-95 shadow-md"
+              className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-br from-ink-900 to-slate-800 text-white hover:opacity-95 rounded-xl font-bold cursor-pointer transition-all active:scale-95 shadow-md"
             >
               Retornar ao CRM
             </button>

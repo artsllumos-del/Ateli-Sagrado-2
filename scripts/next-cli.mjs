@@ -7,7 +7,9 @@ const nextBin = require.resolve('next/dist/bin/next');
 const subcommand = process.argv[2] || 'dev';
 const rawArgs = process.argv.slice(3);
 
-let port = process.env.PORT || '3000';
+let port =
+  process.env.DEFAULT_APP_PORT ||
+  (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT ? process.env.PORT : '3000');
 let host = process.env.HOST || process.env.HOSTNAME || '0.0.0.0';
 const passThrough = [];
 

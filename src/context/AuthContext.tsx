@@ -151,14 +151,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // Auto-recovery: if as_user exists in localStorage, restore active session seamlessly
+      // Auto-recovery: if as_user exists in localStorage, restore ONLY the matching session (never fallback to admin)
       const storedUser = localStorage.getItem('as_user');
       if (storedUser) {
         try {
           const parsed = JSON.parse(storedUser);
           if (parsed && (parsed.email || parsed.id)) {
             const allUsers = await userRepo.getAll();
-            const userAccount = allUsers.find(u => u.email === parsed.email || u.id === parsed.id) || allUsers[0];
+            const userAccount = allUsers.find(
+              u => (parsed.id && u.id === parsed.id) || (parsed.email && u.email.toLowerCase() === parsed.email.toLowerCase())
+            );
             if (userAccount) {
               const newSess = await sessionRepo.createSession(userAccount.id);
               setUser(userAccount);
@@ -185,7 +187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshData();
   }, [refreshData]);
 
-  const login = async (credentials: AuthCredentials) => {
+  const login = useCallback(async (credentials: AuthCredentials) => {
     setLoading(true);
     try {
       const res = await authRepo.login(credentials);
@@ -199,9 +201,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadUserData]);
 
-  const loginWithGoogle = async () => {
+  const loginWithGoogle = useCallback(async () => {
     setLoading(true);
     try {
       const res = await authRepo.loginWithGoogle();
@@ -215,9 +217,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadUserData]);
 
-  const register = async (data: RegisterData) => {
+  const register = useCallback(async (data: RegisterData) => {
     setLoading(true);
     try {
       const res = await authRepo.register(data);
@@ -231,9 +233,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  };
+  }, [loadUserData]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     setLoading(true);
     try {
       await authRepo.logout(session?.id);
@@ -244,37 +246,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setLoading(false);
     }
-  };
+  }, [session?.id]);
 
-  const recoverPassword = async (email: string) => {
+  const recoverPassword = useCallback(async (email: string) => {
     return authRepo.recoverPassword(email);
-  };
+  }, []);
 
-  const resetPassword = async (token: string, newPass: string) => {
+  const resetPassword = useCallback(async (token: string, newPass: string) => {
     return authRepo.resetPassword(token, newPass);
-  };
+  }, []);
 
-  const changePassword = async (currentPass: string, newPass: string) => {
+  const changePassword = useCallback(async (currentPass: string, newPass: string) => {
     if (!user) return { success: false, message: 'Usuário não autenticado' };
     return authRepo.changePassword(user.id, currentPass, newPass);
-  };
+  }, [user]);
 
-  const confirmEmail = async (code: string) => {
+  const confirmEmail = useCallback(async (code: string) => {
     return authRepo.confirmEmail(code);
-  };
+  }, []);
 
-  const resendVerificationEmail = async (email: string) => {
+  const resendVerificationEmail = useCallback(async (email: string) => {
     return authRepo.resendVerificationEmail(email);
-  };
+  }, []);
 
-  const updateProfile = async (data: Partial<UserAccount>) => {
+  const updateProfile = useCallback(async (data: Partial<UserAccount>) => {
     if (!user) throw new Error('Usuário não autenticado');
     const updated = await userRepo.updateProfile(user.id, data);
     setUser(updated);
     return updated;
-  };
+  }, [user]);
 
-  const upgradePlan = async (planId: PlanId, cycle: BillingCycle) => {
+  const upgradePlan = useCallback(async (planId: PlanId, cycle: BillingCycle) => {
     if (!user) throw new Error('Usuário não autenticado');
     const updatedSub = await subRepo.upgradePlan(user.id, planId, cycle);
     const plans = await subRepo.getAvailablePlans();
@@ -282,115 +284,142 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSubscription(updatedSub);
     setCurrentPlan(plan);
     return updatedSub;
-  };
+  }, [user]);
 
-  const downgradePlan = async (planId: PlanId, cycle: BillingCycle) => {
+  const downgradePlan = useCallback(async (planId: PlanId, cycle: BillingCycle) => {
     return upgradePlan(planId, cycle);
-  };
+  }, [upgradePlan]);
 
-  const cancelSubscription = async () => {
+  const cancelSubscription = useCallback(async () => {
     if (!user) throw new Error('Usuário não autenticado');
     const updated = await subRepo.cancelSubscription(user.id);
     setSubscription(updated);
     return updated;
-  };
+  }, [user]);
 
-  const reactivateSubscription = async () => {
+  const reactivateSubscription = useCallback(async () => {
     if (!user) throw new Error('Usuário não autenticado');
     const updated = await subRepo.reactivateSubscription(user.id);
     setSubscription(updated);
     return updated;
-  };
+  }, [user]);
 
-  const renewSubscription = async (cycle?: BillingCycle) => {
+  const renewSubscription = useCallback(async (cycle?: BillingCycle) => {
     if (!user) throw new Error('Usuário não autenticado');
     const updated = await subRepo.renewSubscription(user.id, cycle);
     setSubscription(updated);
     return updated;
-  };
+  }, [user]);
 
-  const simulateStatus = async (status: 'active' | 'expired') => {
+  const simulateStatus = useCallback(async (status: 'active' | 'expired') => {
     if (!user) throw new Error('Usuário não autenticado');
     const updated = await subRepo.simulateStatus(user.id, status);
     setSubscription(updated);
     return updated;
-  };
+  }, [user]);
 
-  const checkLimit = async (resourceKey: keyof SubscriptionUsage, amountToAdd = 1) => {
+  const checkLimit = useCallback(async (_resourceKey: keyof SubscriptionUsage, _amountToAdd = 1) => {
     return { allowed: true, current: 0, max: 999999 };
-  };
+  }, []);
 
-  const recordUsageDelta = async (delta: Partial<SubscriptionUsage>) => {
+  const recordUsageDelta = useCallback(async (delta: Partial<SubscriptionUsage>) => {
     if (!user) return;
     const newUsage = await subRepo.recordUsage(user.id, delta);
     setSubscription(prev => prev ? { ...prev, usage: newUsage } : null);
-  };
+  }, [user]);
 
-  const addPaymentMethod = async (method: Omit<PaymentMethod, 'id'>) => {
+  const addPaymentMethod = useCallback(async (method: Omit<PaymentMethod, 'id'>) => {
     if (!user) throw new Error('Usuário não autenticado');
     const newPm = await billingRepo.addPaymentMethod(user.id, method);
     const updated = await billingRepo.getPaymentMethods(user.id);
     setPaymentMethods(updated);
     return newPm;
-  };
+  }, [user]);
 
-  const removePaymentMethod = async (methodId: string) => {
+  const removePaymentMethod = useCallback(async (methodId: string) => {
     if (!user) return;
     await billingRepo.removePaymentMethod(user.id, methodId);
     const updated = await billingRepo.getPaymentMethods(user.id);
     setPaymentMethods(updated);
-  };
+  }, [user]);
 
-  const setDefaultPaymentMethod = async (methodId: string) => {
+  const setDefaultPaymentMethod = useCallback(async (methodId: string) => {
     if (!user) return;
     await billingRepo.setDefaultPaymentMethod(user.id, methodId);
     const updated = await billingRepo.getPaymentMethods(user.id);
     setPaymentMethods(updated);
-  };
+  }, [user]);
 
-  const revokeSession = async (sessionId: string) => {
+  const revokeSession = useCallback(async (sessionId: string) => {
     await sessionRepo.revokeSession(sessionId);
     if (user) {
       const sessList = await sessionRepo.getActiveSessions(user.id);
       setActiveSessions(sessList);
     }
-  };
+  }, [user]);
 
-  const revokeAllOtherSessions = async () => {
+  const revokeAllOtherSessions = useCallback(async () => {
     if (user && session) {
       await sessionRepo.revokeAllOtherSessions(user.id, session.id);
       const sessList = await sessionRepo.getActiveSessions(user.id);
       setActiveSessions(sessList);
     }
-  };
+  }, [user, session]);
 
-  const hasPermission = (permission: ResourcePermission): boolean => {
-    return true; // Acesso integral e irrestrito
-  };
+  const hasPermission = useCallback((permission: ResourcePermission): boolean => {
+    if (!user) return permission === 'products:read';
+    const roleLabelLower = (user.roleLabel || '').toLowerCase();
+    if (user.role === 'admin' || roleLabelLower.includes('admin')) return true;
+    return Boolean(permissions[permission]);
+  }, [user, permissions]);
 
-  const hasRole = (roles: UserRole | UserRole[]): boolean => {
-    return true; // Acesso integral e irrestrito
-  };
+  const hasRole = useCallback((roles: UserRole | UserRole[]): boolean => {
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    const roleList = Array.isArray(roles) ? roles : [roles];
+    return roleList.includes(user.role);
+  }, [user]);
 
-  const canAccessModule = (moduleId: string): boolean => {
-    return true; // Acesso integral e irrestrito
-  };
+  const canAccessModule = useCallback((moduleId: string): boolean => {
+    if (!user) return moduleId === 'products';
+    const label = (user.roleLabel || '').toLowerCase();
+    if (user.role === 'admin' || label.includes('admin')) return true;
 
-  const isFeatureEnabled = async (key: string): Promise<boolean> => {
+    const modulePermMap: Record<string, ResourcePermission> = {
+      dashboard: 'dashboard:read',
+      inventory: 'inventory:read',
+      purchases: 'purchases:read',
+      products: 'products:read',
+      pricing: 'pricing:read',
+      clients: 'clients:read',
+      quotes: 'quotes:read',
+      orders: 'orders:read',
+      production: 'production:read',
+      financial: 'financial:read',
+      users: 'users:manage',
+      settings: 'settings:manage',
+      subscription: 'subscription:manage',
+    };
+    const requiredPerm = modulePermMap[moduleId];
+    if (!requiredPerm) return true;
+    return Boolean(permissions[requiredPerm]);
+  }, [user, permissions]);
+
+  const isFeatureEnabled = useCallback(async (key: string): Promise<boolean> => {
     return featureRepo.isFeatureEnabled(key, user?.role, subscription?.planId);
-  };
+  }, [user?.role, subscription?.planId]);
 
-  const markNotificationAsRead = async (id: string) => {
+  const markNotificationAsRead = useCallback(async (id: string) => {
     if (!user) return;
     await notifRepo.markAsRead(user.id, id);
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, read: true } : n));
-  };
+  }, [user]);
 
-  const markAllNotificationsAsRead = async () => {
+  const markAllNotificationsAsRead = useCallback(async () => {
     if (!user) return;
     await notifRepo.markAllAsRead(user.id);
     setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-  };
+  }, [user]);
 
   const authContextValue = useMemo<AuthContextType>(() => ({
     user,

@@ -1,17 +1,43 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useDb } from '../context/DbContext';
 import { useSubscription } from '../hooks/useSubscription';
 import { Product, ProductMaterialComposition, ProductStatus, ProductPaymentVariation } from '../types/erp';
 import { calculateProductCostBreakdown } from '../utils/pricing';
 import { calculateOfficialProductPrice } from '../utils/costing';
-import { 
-  Search, Plus, Edit3, Trash2, X, Sparkles, AlertTriangle, HelpCircle, 
-  Layers, Clock, DollarSign, Info, Eye, ArrowUpRight, CreditCard, ShieldCheck,
-  Package, Zap, Wrench, Briefcase, Sliders, Calculator, ArrowLeft, Check, ChevronRight
+import {
+  Plus,
+  Edit3,
+  Trash2,
+  Sparkles,
+  Layers,
+  Clock,
+  DollarSign,
+  Eye,
+  CreditCard,
+  Package,
+  Sliders,
+  Calculator,
+  ArrowLeft,
+  Check,
+  ChevronRight,
+  Percent,
+  LayoutGrid,
+  List,
+  ArrowRight,
 } from 'lucide-react';
 import { toast } from './Toast';
 import { Pagination } from './Pagination';
-import { ConfirmDialog, PageHeader, FilterBar, EmptyState, Button, Badge } from './ui';
+import {
+  ConfirmDialog,
+  EmptyState,
+  Button,
+  VaultHeader,
+  VaultKpiSparkCard,
+  VaultKpiGaugeCard,
+  VaultSplineChartCard,
+  VaultRecommendationCard,
+  MotionReveal,
+} from './ui';
 
 export interface ProductsViewProps {
   initialScreen?: 'list' | 'create' | 'edit';
@@ -25,7 +51,6 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   // Screen State: 'list' | 'create' | 'edit' | 'detail'
   const [activeScreen, setActiveScreen] = useState<'list' | 'create' | 'edit' | 'detail'>(initialScreen);
 
-  // Sync initialScreen if changed externally (e.g. quick actions in header)
   useEffect(() => {
     if (initialScreen) {
       setActiveScreen(initialScreen);
@@ -35,6 +60,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   // View States
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [onlyNeedsReview, setOnlyNeedsReview] = useState(false);
+  const [catalogMode, setCatalogMode] = useState<'grid' | 'table'>('grid');
+  const [chartOffset, setChartOffset] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; name: string } | null>(null);
 
@@ -59,7 +87,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
     costEnergia: 1.0,
     costFerramentas: 0.5,
     costOperacional: 2.0,
-    targetMarginPercent: 50
+    targetMarginPercent: 50,
   });
 
   // Payment variations form state for custom overrides
@@ -83,30 +111,98 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   const [showSimulator, setShowSimulator] = useState(false);
 
   // Active items
-  const activeProducts = products.filter(p => !p.isDeleted);
-  const categories = Array.from(new Set(activeProducts.map(p => p.category)));
-  const activeInsumos = inventory.filter(i => !i.isDeleted && i.status === 'active');
+  const activeProducts = useMemo(() => products.filter((p) => !p.isDeleted), [products]);
+  const categories = useMemo(
+    () => Array.from(new Set(activeProducts.map((p) => p.category))),
+    [activeProducts]
+  );
+  const activeInsumos = useMemo(
+    () => inventory.filter((i) => !i.isDeleted && i.status === 'active'),
+    [inventory]
+  );
+
+  // Enrich active products with real cost & margin breakdown
+  const productMetrics = useMemo(() => {
+    return activeProducts.map((prod) => {
+      const breakdown = calculateProductCostBreakdown(prod, inventory, settings);
+      const netProfit = prod.sellingPrice - breakdown.totalBaseCost;
+      const marginPercent = prod.sellingPrice > 0 ? (netProfit / prod.sellingPrice) * 100 : 0;
+      const hasBom = (prod.composition?.length || 0) > 0;
+      const needsReview = !hasBom || marginPercent < (settings?.minMarginPercent || 30);
+      return { prod, breakdown, netProfit, marginPercent, hasBom, needsReview };
+    });
+  }, [activeProducts, inventory, settings]);
 
   // Pagination state
   const [productsPage, setProductsPage] = useState(1);
   const [productsPerPage, setProductsPerPage] = useState(6);
 
-  // Filter products list
-  const filteredProducts = activeProducts.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(search.toLowerCase()) || 
-                          p.sku.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || p.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
+  const filteredProductMetrics = useMemo(() => {
+    return productMetrics.filter(({ prod, needsReview }) => {
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        prod.name.toLowerCase().includes(q) ||
+        prod.sku.toLowerCase().includes(q) ||
+        prod.category.toLowerCase().includes(q);
+      const matchesCategory = selectedCategory === 'all' || prod.category === selectedCategory;
+      const matchesReview = onlyNeedsReview ? needsReview : true;
+      return matchesSearch && matchesCategory && matchesReview;
+    });
+  }, [productMetrics, search, selectedCategory, onlyNeedsReview]);
 
-  const paginatedProducts = filteredProducts.slice(
+  const paginatedMetrics = filteredProductMetrics.slice(
     (productsPage - 1) * productsPerPage,
     productsPage * productsPerPage
   );
 
+  // Global KPI stats
+  const totalProducts = activeProducts.length;
+  const withBomCount = productMetrics.filter((m) => m.hasBom).length;
+  const withBomPct = totalProducts > 0 ? Math.round((withBomCount / totalProducts) * 100) : 0;
+  const avgSellingPrice =
+    totalProducts > 0
+      ? productMetrics.reduce((s, m) => s + m.prod.sellingPrice, 0) / totalProducts
+      : 0;
+  const avgBaseCost =
+    totalProducts > 0
+      ? productMetrics.reduce((s, m) => s + m.breakdown.totalBaseCost, 0) / totalProducts
+      : 0;
+  const avgMargin =
+    totalProducts > 0
+      ? productMetrics.reduce((s, m) => s + m.marginPercent, 0) / totalProducts
+      : 0;
+  const avgProdTime =
+    totalProducts > 0
+      ? Math.round(
+          productMetrics.reduce((s, m) => s + (m.prod.productionTimeMin || 0), 0) / totalProducts
+        )
+      : 0;
+  const reviewQueue = useMemo(
+    () => productMetrics.filter((m) => m.needsReview),
+    [productMetrics]
+  );
+  const topMarginProducts = useMemo(
+    () => [...productMetrics].sort((a, b) => b.marginPercent - a.marginPercent).slice(0, 4),
+    [productMetrics]
+  );
+
+  // Spline Chart Data
+  const splineData = useMemo(() => {
+    const slice = filteredProductMetrics.slice(chartOffset, chartOffset + 6);
+    return slice.map(({ prod, breakdown }) => ({
+      label: prod.name.length > 12 ? `${prod.name.slice(0, 12)}…` : prod.name,
+      primary: Number(prod.sellingPrice.toFixed(2)),
+      secondary: Number(breakdown.totalBaseCost.toFixed(2)),
+    }));
+  }, [filteredProductMetrics, chartOffset]);
+
   const handleOpenAdd = () => {
     if (isExpired) {
-      toast.error("Assinatura Expirada", "A criação de novos produtos requer regularização da assinatura. Seu catálogo de artigos religiosos e receitas continuam 100% preservados.");
+      toast.error(
+        'Assinatura Expirada',
+        'A criação de novos produtos requer regularização da assinatura. Seu catálogo de artigos religiosos e receitas continuam 100% preservados.'
+      );
       return;
     }
 
@@ -115,7 +211,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
       category: 'Terços de Noiva',
       sku: 'PROD-' + Math.floor(1000 + Math.random() * 9000),
       description: '',
-      image: 'https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop',
+      image: '',
       productionTimeMin: 45,
       finalWeightG: 80,
       sellingPrice: 120,
@@ -126,7 +222,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
       costEnergia: 1.0,
       costFerramentas: 0.5,
       costOperacional: 2.0,
-      targetMarginPercent: settings?.defaultMarginPercent || 50
+      targetMarginPercent: settings?.defaultMarginPercent || 50,
     });
     setCompositionItems([]);
     setTempMaterialId(activeInsumos[0]?.id || '');
@@ -163,14 +259,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
       costEnergia: prod.costEnergia ?? 1.0,
       costFerramentas: prod.costFerramentas ?? 0.5,
       costOperacional: prod.costOperacional ?? 2.0,
-      targetMarginPercent: prod.targetMarginPercent ?? (settings?.defaultMarginPercent || 50)
+      targetMarginPercent: prod.targetMarginPercent ?? (settings?.defaultMarginPercent || 50),
     });
-    setCompositionItems(prod.composition || []);
+    setCompositionItems([...(prod.composition || [])]);
     setTempMaterialId(activeInsumos[0]?.id || '');
     setTempQty(1);
 
+    setCustomFeePix(settings?.taxPercent ?? 0);
+    setCustomFeeCard1x(3.5);
+    setCustomFeeCard12x(12.0);
+    setCustomFeeMarketplace(16.0);
+    setCustomPricePix('');
+    setCustomPriceCard1x('');
+    setCustomPriceCard12x('');
+    setCustomPriceMarketplace('');
+
     if (prod.paymentVariations && prod.paymentVariations.length > 0) {
-      prod.paymentVariations.forEach(v => {
+      prod.paymentVariations.forEach((v) => {
         if (v.methodId === 'pix') {
           setCustomFeePix(v.feePercent);
           setCustomPricePix(v.price.toString());
@@ -192,50 +297,72 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
 
   const handleAddCompositionItem = () => {
     if (!tempMaterialId) return;
-    const mat = inventory.find(i => i.id === tempMaterialId);
+    const mat = inventory.find((i) => i.id === tempMaterialId);
     if (!mat) return;
 
-    const existing = compositionItems.find(item => item.materialId === tempMaterialId);
+    const existing = compositionItems.find((item) => item.materialId === tempMaterialId);
     if (existing) {
-      toast.warning("Material duplicado", "Você já adicionou esta matéria-prima. Altere a quantidade na lista.");
+      toast.warning(
+        'Material duplicado',
+        'Você já adicionou esta matéria-prima. Altere a quantidade na lista.'
+      );
       return;
     }
 
     const cost = Number((tempQty * mat.unitValue).toFixed(2));
     setCompositionItems([...compositionItems, { materialId: tempMaterialId, quantity: tempQty, cost }]);
-    toast.success("Insumo vinculado", `${mat.name} x ${tempQty} ${mat.unit}`);
+    toast.success('Insumo vinculado', `${mat.name} x ${tempQty} ${mat.unit}`);
   };
 
   const handleRemoveCompositionItem = (materialId: string) => {
-    setCompositionItems(compositionItems.filter(item => item.materialId !== materialId));
+    setCompositionItems(compositionItems.filter((item) => item.materialId !== materialId));
   };
 
   const handleUpdateCompQty = (materialId: string, newQty: number) => {
-    const mat = inventory.find(i => i.id === materialId);
+    const mat = inventory.find((i) => i.id === materialId);
     if (!mat) return;
-    
-    setCompositionItems(compositionItems.map(item => {
-      if (item.materialId === materialId) {
-        return {
-          ...item,
-          quantity: newQty,
-          cost: Number((newQty * mat.unitValue).toFixed(2))
-        };
-      }
-      return item;
-    }));
+
+    setCompositionItems(
+      compositionItems.map((item) => {
+        if (item.materialId === materialId) {
+          return {
+            ...item,
+            quantity: newQty,
+            cost: Number((newQty * mat.unitValue).toFixed(2)),
+          };
+        }
+        return item;
+      })
+    );
   };
 
-  // Build payment variations payload from form inputs
-  const buildPaymentVariationsFromForm = (totalBaseCost: number, baseSellingPrice: number): ProductPaymentVariation[] => {
+  const buildPaymentVariationsFromForm = (
+    totalBaseCost: number,
+    baseSellingPrice: number
+  ): ProductPaymentVariation[] => {
     const methods = [
       { id: 'pix', label: 'Pix / Dinheiro (À Vista)', fee: customFeePix, priceStr: customPricePix },
-      { id: 'card_1x', label: 'Cartão de Crédito (1x à Vista)', fee: customFeeCard1x, priceStr: customPriceCard1x },
-      { id: 'card_12x', label: 'Cartão Crédito (12x Sem Juros)', fee: customFeeCard12x, priceStr: customPriceCard12x },
-      { id: 'marketplace', label: 'Marketplace / Shopee / E-commerce', fee: customFeeMarketplace, priceStr: customPriceMarketplace }
+      {
+        id: 'card_1x',
+        label: 'Cartão de Crédito (1x à Vista)',
+        fee: customFeeCard1x,
+        priceStr: customPriceCard1x,
+      },
+      {
+        id: 'card_12x',
+        label: 'Cartão Crédito (12x Sem Juros)',
+        fee: customFeeCard12x,
+        priceStr: customPriceCard12x,
+      },
+      {
+        id: 'marketplace',
+        label: 'Marketplace / Shopee / E-commerce',
+        fee: customFeeMarketplace,
+        priceStr: customPriceMarketplace,
+      },
     ];
 
-    return methods.map(m => {
+    return methods.map((m) => {
       const feeFrac = m.fee / 100;
       const taxCost = totalBaseCost * feeFrac;
       const totalCostWithTax = totalBaseCost + taxCost;
@@ -259,7 +386,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
         taxCost: Number(taxCost.toFixed(2)),
         totalCostWithTax: Number(totalCostWithTax.toFixed(2)),
         profit: Number(profit.toFixed(2)),
-        marginPercent: Number(marginPercent.toFixed(1))
+        marginPercent: Number(marginPercent.toFixed(1)),
       };
     });
   };
@@ -267,25 +394,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   const handleSaveAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name || !formData.sku) {
-      toast.error("Validação", "Informe o nome e SKU do produto.");
+      toast.error('Validação', 'Informe o nome e SKU do produto.');
       return;
     }
 
-    // Compute base cost to build variations
-    const draft = {
-      ...formData,
-      composition: compositionItems
-    };
+    const draft = { ...formData, composition: compositionItems };
     const b = calculateProductCostBreakdown(draft, inventory, settings);
     const variations = buildPaymentVariationsFromForm(b.totalBaseCost, formData.sellingPrice);
 
     addProduct({
       ...formData,
       composition: compositionItems,
-      paymentVariations: variations
+      paymentVariations: variations,
     });
-    
-    toast.success("Produto criado!", `O produto "${formData.name}" foi cadastrado com ficha técnica e custos.`);
+
+    toast.success(
+      'Produto criado!',
+      `O produto "${formData.name}" foi cadastrado com ficha técnica e custos.`
+    );
     setActiveScreen('list');
   };
 
@@ -293,20 +419,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
     e.preventDefault();
     if (!selectedProduct) return;
 
-    const draft = {
-      ...formData,
-      composition: compositionItems
-    };
+    const draft = { ...formData, composition: compositionItems };
     const b = calculateProductCostBreakdown(draft, inventory, settings);
     const variations = buildPaymentVariationsFromForm(b.totalBaseCost, formData.sellingPrice);
 
     updateProduct(selectedProduct.id, {
       ...formData,
       composition: compositionItems,
-      paymentVariations: variations
+      paymentVariations: variations,
     });
 
-    toast.success("Produto atualizado!", `Ficha técnica e custos de "${formData.name}" foram salvos.`);
+    toast.success(
+      'Produto atualizado!',
+      `Ficha técnica e custos de "${formData.name}" foram salvos.`
+    );
     setActiveScreen('list');
   };
 
@@ -317,7 +443,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   const handleConfirmDelete = () => {
     if (!deleteConfirm) return;
     deleteProduct(deleteConfirm.id);
-    toast.warning("Produto arquivado", `Produto "${deleteConfirm.name}" foi removido do catálogo ativo.`);
+    toast.warning('Produto arquivado', `Produto "${deleteConfirm.name}" foi removido do catálogo ativo.`);
     setDeleteConfirm(null);
   };
 
@@ -327,101 +453,95 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
     setActiveScreen('detail');
   };
 
-  // Live real-time cost calculation for the dedicated Create / Edit page
-  const liveDraft = {
-    ...formData,
-    composition: compositionItems
-  };
+  const liveDraft = { ...formData, composition: compositionItems };
   const liveCostBreakdown = calculateProductCostBreakdown(liveDraft, inventory, settings);
   const liveNetProfit = formData.sellingPrice - liveCostBreakdown.totalBaseCost;
-  const liveMarginPercent = formData.sellingPrice > 0 ? (liveNetProfit / formData.sellingPrice) * 100 : 0;
+  const liveMarginPercent =
+    formData.sellingPrice > 0 ? (liveNetProfit / formData.sellingPrice) * 100 : 0;
 
   // -------------------------------------------------------------
-  // DEDICATED SCREEN: CREATE OR EDIT PRODUCT (SEM MODAL)
+  // DEDICATED SCREEN: CREATE OR EDIT PRODUCT
   // -------------------------------------------------------------
   if (activeScreen === 'create' || activeScreen === 'edit') {
     const isEditMode = activeScreen === 'edit';
 
     return (
       <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
-        {/* Navigation Breadcrumb & Page Header */}
-        <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+        <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                 <button
                   type="button"
                   onClick={() => setActiveScreen('list')}
-                  className="hover:text-amber-700 transition-colors flex items-center gap-1 cursor-pointer"
+                  className="hover:text-slate-900 transition-colors flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft size={14} />
                   Produtos (Composição)
                 </button>
                 <ChevronRight size={13} className="text-slate-300" />
-                <span className="text-amber-800 font-bold">
+                <span className="text-slate-900 font-bold">
                   {isEditMode ? 'Editar Produto' : 'Cadastrar Novo Produto'}
                 </span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight">
-                {isEditMode ? `Editar: ${formData.name || 'Produto'}` : 'Novo Produto com Ficha Técnica & Composição'}
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+                {isEditMode
+                  ? `Editar: ${formData.name || 'Produto'}`
+                  : 'Novo Produto com Ficha Técnica & Composição'}
               </h2>
               <p className="text-xs text-slate-500 max-w-2xl">
-                Defina matérias-primas (BOM), tempos de mão de obra artesanal, custos indiretos de embalagem/energia e preços por canal de venda.
+                Defina matérias-primas (BOM), tempos de mão de obra artesanal, custos indiretos e preços por canal de venda.
               </p>
             </div>
 
-            {/* Quick Actions in Header */}
             <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveScreen('list')}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 font-bold text-xs cursor-pointer transition-colors"
+                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer transition-colors"
               >
                 Voltar
               </button>
               <button
                 type="button"
                 onClick={isEditMode ? handleSaveEdit : handleSaveAdd}
-                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer transition-all shadow-md active:scale-95 flex items-center gap-1.5"
+                className="px-5 py-2 rounded-xl bg-[#11161D] hover:bg-slate-800 text-white font-semibold text-xs cursor-pointer transition-all shadow-xs active:scale-95 flex items-center gap-1.5"
               >
-                <Check size={15} className="text-amber-400" />
+                <Check size={15} className="text-[#84CC16]" />
                 {isEditMode ? 'Salvar Alterações' : 'Salvar Produto'}
               </button>
             </div>
           </div>
         </div>
 
-        {/* Form Body: 12-Column Responsive Layout */}
         <form onSubmit={isEditMode ? handleSaveEdit : handleSaveAdd}>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            
-            {/* LEFT / MAIN COLUMN: Metadata, Insumos BOM, Custos Indiretos */}
+            {/* LEFT COLUMN */}
             <div className="lg:col-span-8 space-y-6">
-              
-              {/* CARD 1: Dados do Produto */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+              {/* CARD 1 */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-700 flex items-center justify-center font-bold">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
                       <Sparkles size={16} />
                     </div>
                     <div>
-                      <h3 className="font-serif font-bold text-base text-slate-900">
+                      <h3 className="font-bold text-base text-slate-900 tracking-tight">
                         1. Identificação do Artigo Religioso
                       </h3>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-xs text-slate-500">
                         Informações cadastrais, código SKU e valor comercial base
                       </p>
                     </div>
                   </div>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-200">
+                  <span className="text-[11px] font-mono font-semibold text-slate-500">
                     Obrigatório
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-xs">
                   <div className="sm:col-span-2">
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       Nome do Produto *
                     </label>
                     <input
@@ -430,18 +550,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       placeholder="Ex: Terço de Noiva Imperial - Pérola Absoluta"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 font-medium"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10 font-medium"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
-                      Categoria *
-                    </label>
+                    <label className="block font-semibold text-slate-700 mb-1">Categoria *</label>
                     <select
                       value={formData.category}
                       onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 cursor-pointer font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 cursor-pointer font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     >
                       <option value="Terços de Noiva">Terços de Noiva</option>
                       <option value="Terços Tradicionais">Terços Tradicionais</option>
@@ -454,7 +572,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       SKU / Código do Produto *
                     </label>
                     <input
@@ -463,12 +581,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       value={formData.sku}
                       onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
                       placeholder="PROD-1001"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       Preço Base de Venda / Pix (R$) *
                     </label>
                     <input
@@ -477,109 +595,119 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       min="0"
                       required
                       value={formData.sellingPrice}
-                      onChange={(e) => setFormData({ ...formData, sellingPrice: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, sellingPrice: Number(e.target.value) })
+                      }
                       placeholder="120.00"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono font-bold text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       Tempo de Produção (minutos)
                     </label>
                     <input
                       type="number"
                       min="1"
                       value={formData.productionTimeMin}
-                      onChange={(e) => setFormData({ ...formData, productionTimeMin: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, productionTimeMin: Number(e.target.value) })
+                      }
                       placeholder="45"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       Peso Final da Peça (gramas)
                     </label>
                     <input
                       type="number"
                       min="1"
                       value={formData.finalWeightG}
-                      onChange={(e) => setFormData({ ...formData, finalWeightG: Number(e.target.value) })}
+                      onChange={(e) =>
+                        setFormData({ ...formData, finalWeightG: Number(e.target.value) })
+                      }
                       placeholder="80"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block font-bold text-slate-700 mb-1">
-                      URL da Foto do Produto
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      URL da Foto do Produto (opcional)
                     </label>
                     <input
                       type="text"
                       value={formData.image}
                       onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                      placeholder="https://..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      placeholder="https://... ou /assets/..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block font-bold text-slate-700 mb-1">
+                    <label className="block font-semibold text-slate-700 mb-1">
                       Descrição & Detalhes Artesanais
                     </label>
                     <textarea
                       rows={3}
                       value={formData.description}
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      placeholder="Descreva matérias-primas, acabamentos sacros, ocasião recomendada e especificações artesanais..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                      placeholder="Descreva matérias-primas, acabamentos sacros, ocasião recomendada..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* CARD 2: Composição de Insumos (BOM - Ficha Técnica) */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+              {/* CARD 2: BOM */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-700 flex items-center justify-center font-bold">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
                       <Layers size={16} />
                     </div>
                     <div>
-                      <h3 className="font-serif font-bold text-base text-slate-900">
+                      <h3 className="font-bold text-base text-slate-900 tracking-tight">
                         2. Composição de Insumos (BOM - Ficha Técnica)
                       </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Vincule as matérias-primas do estoque consumidas na fabricação desta peça
+                      <p className="text-xs text-slate-500">
+                        Vincule as matérias-primas do estoque consumidas na fabricação
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-mono font-bold text-slate-600">
-                    {compositionItems.length} insumo(s) na receita
+                  <span className="text-xs font-mono tabular-nums font-semibold text-slate-600">
+                    {compositionItems.length} insumo(s)
                   </span>
                 </div>
 
-                {/* Insumo Selector Bar */}
-                <div className="bg-slate-50/80 border border-slate-200 p-4 rounded-2xl space-y-3 text-xs">
+                {/* Selector */}
+                <div className="bg-slate-50/80 border border-slate-200/80 p-4 rounded-xl space-y-3 text-xs">
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
                     <div className="flex-1">
-                      <label className="block font-bold text-slate-700 mb-1">
+                      <label className="block font-semibold text-slate-700 mb-1">
                         Selecionar Matéria-Prima do Estoque
                       </label>
                       <select
                         value={tempMaterialId}
                         onChange={(e) => setTempMaterialId(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 cursor-pointer font-medium focus:ring-2 focus:ring-amber-500/20"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 cursor-pointer font-medium focus:outline-none"
                       >
-                        <option value="" disabled>Selecione um insumo cadastrado...</option>
-                        {activeInsumos.map(i => {
+                        <option value="" disabled>
+                          Selecione um insumo cadastrado...
+                        </option>
+                        {activeInsumos.map((i) => {
                           const unitCost = i.averageCost || i.unitValue || 0;
                           const avail = i.available ?? i.quantity;
                           const unitLabel = i.consumptionUnit || i.unit;
                           return (
                             <option key={i.id} value={i.id}>
-                              {i.code ? `[${i.code}] ` : ''}{i.name} • Custo: R$ {unitCost.toFixed(unitCost < 1 ? 4 : 2)}/{unitLabel} • Saldo Disp: {avail} {unitLabel}
+                              {i.code ? `[${i.code}] ` : ''}
+                              {i.name} · Custo: R$ {unitCost.toFixed(unitCost < 1 ? 4 : 2)}/{unitLabel}{' '}
+                              · Disp: {avail} {unitLabel}
                             </option>
                           );
                         })}
@@ -587,7 +715,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                     </div>
 
                     <div className="w-full sm:w-36">
-                      <label className="block font-bold text-slate-700 mb-1">
+                      <label className="block font-semibold text-slate-700 mb-1">
                         Qtd Necessária
                       </label>
                       <input
@@ -596,7 +724,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                         min="0.01"
                         value={tempQty}
                         onChange={(e) => setTempQty(Math.max(0.01, Number(e.target.value)))}
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 font-bold font-mono focus:ring-2 focus:ring-amber-500/20"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-900 font-bold font-mono tabular-nums"
                       />
                     </div>
 
@@ -604,73 +732,84 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       type="button"
                       onClick={handleAddCompositionItem}
                       disabled={!tempMaterialId}
-                      className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold rounded-xl transition-all cursor-pointer h-10 shrink-0 flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+                      className="px-5 py-2.5 bg-[#11161D] hover:bg-slate-800 disabled:opacity-50 text-white font-semibold rounded-xl transition-all cursor-pointer h-10 shrink-0 flex items-center justify-center gap-1.5 whitespace-nowrap"
                     >
-                      <Plus size={15} className="text-amber-400" />
+                      <Plus size={15} className="text-[#84CC16]" />
                       Vincular Insumo
                     </button>
                   </div>
 
-                  {/* Auto-Loaded Material Details Card */}
                   {(() => {
-                    const selectedMat = inventory.find(i => i.id === tempMaterialId);
+                    const selectedMat = inventory.find((i) => i.id === tempMaterialId);
                     if (!selectedMat) return null;
                     const unitCost = selectedMat.averageCost || selectedMat.unitValue || 0;
                     const avail = selectedMat.available ?? selectedMat.quantity;
                     const unitLabel = selectedMat.consumptionUnit || selectedMat.unit;
                     const itemComponentCost = tempQty * unitCost;
-                    const lossFactor = 1 + ((formData.lossPercent || 0) / 100);
+                    const lossFactor = 1 + (formData.lossPercent || 0) / 100;
                     const costWithLoss = itemComponentCost * lossFactor;
                     const isExceeding = tempQty > avail;
 
                     return (
-                      <div className="bg-white border border-slate-200/90 rounded-xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px] animate-fade-in shadow-2xs">
+                      <div className="bg-white border border-slate-200/80 rounded-xl p-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
                         <div>
-                          <span className="text-slate-400 block text-[9.5px] uppercase font-bold">Insumo</span>
-                          <span className="font-bold text-slate-800 truncate block">
-                            {selectedMat.code ? `[${selectedMat.code}] ` : ''}{selectedMat.name}
+                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">
+                            Insumo
+                          </span>
+                          <span className="font-semibold text-slate-800 truncate block">
+                            {selectedMat.code ? `[${selectedMat.code}] ` : ''}
+                            {selectedMat.name}
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[9.5px] uppercase font-bold">Custo Unitário</span>
-                          <span className="font-mono font-bold text-slate-800">
-                            R$ {unitCost.toFixed(unitCost < 1 ? 4 : 2)} <span className="text-[10px] text-slate-400 font-normal">/ {unitLabel}</span>
+                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">
+                            Custo Unitário
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-slate-800">
+                            R$ {unitCost.toFixed(unitCost < 1 ? 4 : 2)}{' '}
+                            <span className="text-[10px] text-slate-400 font-normal">/ {unitLabel}</span>
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[9.5px] uppercase font-bold">Saldo Disponível</span>
-                          <span className={`font-mono font-bold ${avail <= 0 ? 'text-rose-600' : isExceeding ? 'text-amber-600' : 'text-emerald-700'}`}>
+                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">
+                            Saldo Disponível
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums font-bold ${
+                              avail <= 0
+                                ? 'text-rose-600'
+                                : isExceeding
+                                ? 'text-amber-600'
+                                : 'text-emerald-700'
+                            }`}
+                          >
                             {avail} {unitLabel}
                           </span>
-                          <span className="text-[9.5px] text-slate-400 block">Físico: {selectedMat.quantity} | Res: {selectedMat.reserved || 0}</span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[9.5px] uppercase font-bold">Custo Prev. ({formData.lossPercent}% perda)</span>
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className="text-slate-400 block text-[10px] uppercase font-semibold">
+                            Custo Prev. ({formData.lossPercent}% perda)
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-slate-900">
                             R$ {costWithLoss.toFixed(costWithLoss < 1 ? 4 : 2)}
                           </span>
-                          {isExceeding && (
-                            <span className="text-[9px] text-amber-600 font-bold block">
-                              ⚠️ Qtd excede saldo livre
-                            </span>
-                          )}
                         </div>
                       </div>
                     );
                   })()}
                 </div>
 
-                {/* Table of Composition items: Mobile (< sm) and Desktop (>= sm) */}
-                <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs bg-white">
-                  {/* Mobile Item Cards (< sm) */}
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs bg-white">
                   <div className="block sm:hidden divide-y divide-slate-100">
                     {compositionItems.map((comp) => {
-                      const mat = inventory.find(i => i.id === comp.materialId);
+                      const mat = inventory.find((i) => i.id === comp.materialId);
                       return (
                         <div key={comp.materialId} className="p-3.5 space-y-2.5">
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <p className="font-bold text-slate-900 text-xs">{mat?.name || 'Insumo'}</p>
+                              <p className="font-semibold text-slate-900 text-xs">
+                                {mat?.name || 'Insumo'}
+                              </p>
                               <p className="text-[10px] text-slate-400 font-mono">
                                 R$ {mat?.unitValue.toFixed(2)} por {mat?.unit}
                               </p>
@@ -687,20 +826,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
 
                           <div className="flex items-center justify-between pt-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold text-slate-500 uppercase">Qtd:</span>
+                              <span className="text-[10px] font-semibold text-slate-500 uppercase">
+                                Qtd:
+                              </span>
                               <input
                                 type="number"
                                 step="0.01"
                                 min="0.01"
                                 value={comp.quantity}
-                                onChange={(e) => handleUpdateCompQty(comp.materialId, Number(e.target.value))}
-                                className="w-20 px-2 py-1 text-center border border-slate-200 rounded-lg text-slate-900 font-bold font-mono bg-slate-50"
+                                onChange={(e) =>
+                                  handleUpdateCompQty(comp.materialId, Number(e.target.value))
+                                }
+                                className="w-20 px-2 py-1 text-center border border-slate-200 rounded-lg text-slate-900 font-bold font-mono tabular-nums bg-slate-50"
                               />
                               <span className="text-[10px] text-slate-400">{mat?.unit}</span>
                             </div>
                             <div className="text-right">
-                              <span className="text-[10px] font-mono text-slate-400 block">Subtotal</span>
-                              <span className="font-mono font-bold text-slate-900 text-sm">
+                              <span className="text-[10px] font-mono text-slate-400 block">
+                                Subtotal
+                              </span>
+                              <span className="font-mono tabular-nums font-bold text-slate-900 text-sm">
                                 R$ {comp.cost.toFixed(2)}
                               </span>
                             </div>
@@ -710,22 +855,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                     })}
                   </div>
 
-                  {/* Desktop Grid Table Header (>= sm) */}
-                  <div className="hidden sm:grid grid-cols-12 px-4 py-2.5 bg-slate-100/70 font-bold text-slate-500 uppercase text-[10px] tracking-wider">
+                  <div className="hidden sm:grid grid-cols-12 px-4 py-2.5 bg-slate-50/80 font-semibold text-slate-500 uppercase text-[10.5px] tracking-wider">
                     <span className="col-span-6">Matéria-Prima</span>
                     <span className="col-span-2 text-center">Qtd Utilizada</span>
                     <span className="col-span-3 text-right">Subtotal</span>
                     <span className="col-span-1 text-right">Ação</span>
                   </div>
 
-                  {/* Desktop Grid Rows (>= sm) */}
                   <div className="hidden sm:block divide-y divide-slate-100">
                     {compositionItems.map((comp) => {
-                      const mat = inventory.find(i => i.id === comp.materialId);
+                      const mat = inventory.find((i) => i.id === comp.materialId);
                       return (
-                        <div key={comp.materialId} className="grid grid-cols-12 items-center px-4 py-3 font-medium hover:bg-slate-50/60 transition-colors">
+                        <div
+                          key={comp.materialId}
+                          className="grid grid-cols-12 items-center px-4 py-3 font-medium hover:bg-slate-50/60 transition-colors"
+                        >
                           <div className="col-span-6">
-                            <p className="font-bold text-slate-900">{mat?.name || 'Insumo'}</p>
+                            <p className="font-semibold text-slate-900">{mat?.name || 'Insumo'}</p>
                             <p className="text-[10px] text-slate-400 font-mono">
                               R$ {mat?.unitValue.toFixed(2)} por {mat?.unit}
                             </p>
@@ -737,12 +883,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                               step="0.01"
                               min="0.01"
                               value={comp.quantity}
-                              onChange={(e) => handleUpdateCompQty(comp.materialId, Number(e.target.value))}
-                              className="w-20 px-2 py-1 text-center border border-slate-200 rounded-lg text-slate-900 font-bold font-mono bg-slate-50"
+                              onChange={(e) =>
+                                handleUpdateCompQty(comp.materialId, Number(e.target.value))
+                              }
+                              className="w-20 px-2 py-1 text-center border border-slate-200 rounded-lg text-slate-900 font-bold font-mono tabular-nums bg-slate-50"
                             />
                           </div>
 
-                          <div className="col-span-3 text-right font-mono font-bold text-slate-900">
+                          <div className="col-span-3 text-right font-mono tabular-nums font-bold text-slate-900">
                             R$ {comp.cost.toFixed(2)}
                           </div>
 
@@ -751,7 +899,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                               type="button"
                               onClick={() => handleRemoveCompositionItem(comp.materialId)}
                               title="Remover insumo da composição"
-                              className="text-slate-400 hover:text-rose-600 font-bold p-1 rounded-lg transition-colors cursor-pointer"
+                              className="text-slate-400 hover:text-rose-600 p-1 rounded-lg transition-colors cursor-pointer"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -771,21 +919,20 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                   )}
                 </div>
 
-                {/* Subtotal BOM box */}
-                <div className="flex justify-between items-center bg-slate-50 p-4 rounded-2xl border border-slate-150 text-xs">
+                <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200/70 text-xs">
                   <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    <span className="text-[10.5px] font-semibold text-slate-500 block">
                       Custo Total dos Insumos Diretos
                     </span>
-                    <span className="font-mono text-base font-bold text-slate-900 mt-0.5 block">
+                    <span className="font-mono tabular-nums text-base font-bold text-slate-900 mt-0.5 block">
                       R$ {liveCostBreakdown.materialsCost.toFixed(2)}
                     </span>
                   </div>
                   <div className="text-right">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                    <span className="text-[10.5px] font-semibold text-slate-500 block">
                       Perda Técnica Estimada ({formData.lossPercent}%)
                     </span>
-                    <span className="font-mono text-base font-bold text-amber-700 mt-0.5 block">
+                    <span className="font-mono tabular-nums text-base font-bold text-amber-700 mt-0.5 block">
                       + R$ {liveCostBreakdown.lossCost.toFixed(2)}
                     </span>
                   </div>
@@ -793,128 +940,140 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
               </div>
 
               {/* CARD 3: Mão de Obra e Custos Indiretos */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
                 <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-700 flex items-center justify-center font-bold">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
                       <Clock size={16} />
                     </div>
                     <div>
-                      <h3 className="font-serif font-bold text-base text-slate-900">
+                      <h3 className="font-bold text-base text-slate-900 tracking-tight">
                         3. Mão de Obra e Custos Indiretos
                       </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Valor da hora artesanal e despesas operacionais aplicadas por unidade
+                      <p className="text-xs text-slate-500">
+                        Valor da hora artesanal e despesas operacionais por unidade
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-mono font-bold text-purple-800">
-                    Total Indireto: R$ {(liveCostBreakdown.laborCost + liveCostBreakdown.indirectCostsTotal).toFixed(2)}
+                  <span className="text-xs font-mono tabular-nums font-bold text-indigo-700">
+                    Total: R${' '}
+                    {(liveCostBreakdown.laborCost + liveCostBreakdown.indirectCostsTotal).toFixed(2)}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
                   <div>
-                    <label className="block font-bold text-slate-600 mb-1">
+                    <label className="block font-semibold text-slate-600 mb-1">
                       Hora Artesã (R$)
                     </label>
                     <input
                       type="number"
                       step="0.5"
                       value={formData.laborHourlyRate}
-                      onChange={(e) => setFormData({ ...formData, laborHourlyRate: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono font-bold focus:bg-white"
+                      onChange={(e) =>
+                        setFormData({ ...formData, laborHourlyRate: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold focus:bg-white"
                     />
                   </div>
-
                   <div>
-                    <label className="block font-bold text-slate-600 mb-1">
+                    <label className="block font-semibold text-slate-600 mb-1">
                       Embalagem (R$)
                     </label>
                     <input
                       type="number"
                       step="0.1"
                       value={formData.costEmbalagem}
-                      onChange={(e) => setFormData({ ...formData, costEmbalagem: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono font-bold focus:bg-white"
+                      onChange={(e) =>
+                        setFormData({ ...formData, costEmbalagem: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold focus:bg-white"
                     />
                   </div>
-
                   <div>
-                    <label className="block font-bold text-slate-600 mb-1">
-                      Energia Elétrica (R$)
+                    <label className="block font-semibold text-slate-600 mb-1">
+                      Energia (R$)
                     </label>
                     <input
                       type="number"
                       step="0.1"
                       value={formData.costEnergia}
-                      onChange={(e) => setFormData({ ...formData, costEnergia: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono font-bold focus:bg-white"
+                      onChange={(e) =>
+                        setFormData({ ...formData, costEnergia: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold focus:bg-white"
                     />
                   </div>
-
                   <div>
-                    <label className="block font-bold text-slate-600 mb-1">
+                    <label className="block font-semibold text-slate-600 mb-1">
                       Ferramentas (R$)
                     </label>
                     <input
                       type="number"
                       step="0.1"
                       value={formData.costFerramentas}
-                      onChange={(e) => setFormData({ ...formData, costFerramentas: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono font-bold focus:bg-white"
+                      onChange={(e) =>
+                        setFormData({ ...formData, costFerramentas: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold focus:bg-white"
                     />
                   </div>
-
                   <div>
-                    <label className="block font-bold text-slate-600 mb-1">
+                    <label className="block font-semibold text-slate-600 mb-1">
                       Operacional (R$)
                     </label>
                     <input
                       type="number"
                       step="0.1"
                       value={formData.costOperacional}
-                      onChange={(e) => setFormData({ ...formData, costOperacional: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-800 font-mono font-bold focus:bg-white"
+                      onChange={(e) =>
+                        setFormData({ ...formData, costOperacional: Number(e.target.value) })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-mono tabular-nums font-bold focus:bg-white"
                     />
                   </div>
                 </div>
               </div>
-
             </div>
 
-            {/* RIGHT COLUMN: Resumo de Custos, DRE em Tempo Real e Imagem Preview */}
+            {/* RIGHT COLUMN */}
             <div className="lg:col-span-4 space-y-6">
-              
-              {/* Image Preview Box */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs space-y-3">
+              {/* Image Preview Box without unverified external image fallback */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-serif font-bold text-sm text-slate-900">
-                    Foto do Artigo
-                  </h4>
-                  <span className="text-[10px] font-mono font-bold text-slate-400">
+                  <h4 className="font-bold text-sm text-slate-900">Foto do Artigo</h4>
+                  <span className="text-[11px] font-mono font-bold text-slate-400">
                     {formData.sku || 'SKU'}
                   </span>
                 </div>
 
-                <div className="w-full h-48 rounded-2xl overflow-hidden bg-slate-100 border border-slate-150 relative">
-                  <img
-                    src={formData.image || 'https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop'}
-                    alt={formData.name || 'Preview'}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1544816155-12df9643f363?q=80&w=300&auto=format&fit=crop';
-                    }}
-                  />
-                  <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/60 backdrop-blur-xs text-white rounded text-[10px] font-bold">
-                    {formData.category}
-                  </div>
+                <div className="w-full h-44 rounded-xl overflow-hidden bg-slate-50 border border-slate-200/70 relative flex items-center justify-center">
+                  {formData.image ? (
+                    <img
+                      src={formData.image}
+                      alt={formData.name || 'Preview'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-slate-400 gap-1.5">
+                      <div className="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200/70 flex items-center justify-center text-amber-700">
+                        <Sparkles size={20} />
+                      </div>
+                      <span className="text-xs font-medium text-slate-500">
+                        {formData.category}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Real-Time Cost Summary Box & Official Pricing Engine */}
+              {/* DRE & Official Pricing Engine */}
               {(() => {
-                const manufacturingCost = liveCostBreakdown.materialsCost + liveCostBreakdown.lossCost + liveCostBreakdown.laborCost;
+                const manufacturingCost =
+                  liveCostBreakdown.materialsCost +
+                  liveCostBreakdown.lossCost +
+                  liveCostBreakdown.laborCost;
                 const allocatedFixedCosts = liveCostBreakdown.indirectCostsTotal;
                 const variableTaxesPercent = customFeePix || settings?.taxPercent || 0;
                 const targetMarginPercent = formData.targetMarginPercent || 50;
@@ -923,121 +1082,134 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                   manufacturingCost,
                   allocatedFixedCosts,
                   variableTaxesPercent,
-                  targetMarginPercent
+                  targetMarginPercent,
                 });
 
                 const simPricing = calculateOfficialProductPrice({
                   manufacturingCost,
                   allocatedFixedCosts,
                   variableTaxesPercent: simulationTax,
-                  targetMarginPercent: simulationMargin
+                  targetMarginPercent: simulationMargin,
                 });
 
                 const isInvalid = !officialPricing.isValid;
 
                 return (
-                  <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-4">
-                    <h4 className="font-serif font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
+                  <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-4">
+                    <h4 className="font-bold text-base text-slate-900 border-b border-slate-100 pb-3 flex items-center justify-between">
                       <span>DRE e Custeio Automático</span>
-                      <Calculator size={16} className="text-amber-600" />
+                      <Calculator size={16} className="text-emerald-600" />
                     </h4>
 
                     <div className="space-y-2 text-xs">
                       <div className="flex justify-between py-1 border-b border-slate-100">
                         <span className="text-slate-500">Insumos Diretos (BOM):</span>
-                        <span className="font-mono font-bold text-slate-800">
+                        <span className="font-mono tabular-nums font-bold text-slate-800">
                           R$ {liveCostBreakdown.materialsCost.toFixed(2)}
                         </span>
                       </div>
-
                       <div className="flex justify-between py-1 border-b border-slate-100">
-                        <span className="text-slate-500">Perda Técnica ({formData.lossPercent}%):</span>
-                        <span className="font-mono font-bold text-slate-800">
+                        <span className="text-slate-500">
+                          Perda Técnica ({formData.lossPercent}%):
+                        </span>
+                        <span className="font-mono tabular-nums font-bold text-slate-800">
                           R$ {liveCostBreakdown.lossCost.toFixed(2)}
                         </span>
                       </div>
-
                       <div className="flex justify-between py-1 border-b border-slate-100">
-                        <span className="text-slate-500">Mão de Obra ({formData.productionTimeMin} min):</span>
-                        <span className="font-mono font-bold text-slate-800">
+                        <span className="text-slate-500">
+                          Mão de Obra ({formData.productionTimeMin} min):
+                        </span>
+                        <span className="font-mono tabular-nums font-bold text-slate-800">
                           R$ {liveCostBreakdown.laborCost.toFixed(2)}
                         </span>
                       </div>
-
                       <div className="flex justify-between py-1 border-b border-slate-100">
-                        <span className="text-slate-500 font-semibold text-slate-700">Custo de Fabricação:</span>
-                        <span className="font-mono font-bold text-slate-900">
+                        <span className="font-semibold text-slate-700">Custo de Fabricação:</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-900">
                           R$ {manufacturingCost.toFixed(2)}
                         </span>
                       </div>
-
                       <div className="flex justify-between py-1 border-b border-slate-100">
-                        <span className="text-slate-500">Custos Indiretos Fixos Alocados:</span>
-                        <span className="font-mono font-bold text-slate-800">
+                        <span className="text-slate-500">Custos Indiretos Alocados:</span>
+                        <span className="font-mono tabular-nums font-bold text-slate-800">
                           R$ {allocatedFixedCosts.toFixed(2)}
                         </span>
                       </div>
-
-                      <div className="flex justify-between py-2 text-sm font-black border-t-2 border-slate-900 text-slate-900">
+                      <div className="flex justify-between py-2 text-sm font-bold border-t-2 border-slate-900 text-slate-900">
                         <span>CUSTO TOTAL BASE:</span>
-                        <span className="font-mono text-rose-600">
+                        <span className="font-mono tabular-nums text-rose-600">
                           R$ {liveCostBreakdown.totalBaseCost.toFixed(2)}
                         </span>
                       </div>
                     </div>
 
-                    {/* Preço de Venda Atual */}
-                    <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+                    <div className="p-4 rounded-xl bg-[#11161D] text-white space-y-2">
                       <div className="flex justify-between items-baseline">
                         <div>
-                          <span className="text-xs font-bold text-amber-950 block">Preço de Venda Praticado:</span>
-                          <span className="text-[10px] text-amber-800">Markup atual: {liveCostBreakdown.totalBaseCost > 0 ? (((formData.sellingPrice - liveCostBreakdown.totalBaseCost) / liveCostBreakdown.totalBaseCost) * 100).toFixed(1) : 0}%</span>
+                          <span className="text-xs font-medium text-slate-300 block">
+                            Preço de Venda Praticado
+                          </span>
+                          <span className="text-[10.5px] text-slate-400 font-mono">
+                            Markup:{' '}
+                            {liveCostBreakdown.totalBaseCost > 0
+                              ? (
+                                  ((formData.sellingPrice - liveCostBreakdown.totalBaseCost) /
+                                    liveCostBreakdown.totalBaseCost) *
+                                  100
+                                ).toFixed(1)
+                              : 0}
+                            %
+                          </span>
                         </div>
-                        <span className="text-lg font-black font-mono text-slate-900">
+                        <span className="text-lg font-bold font-mono tabular-nums text-white">
                           R$ {formData.sellingPrice.toFixed(2)}
                         </span>
                       </div>
 
-                      <div className="flex justify-between items-center text-xs pt-1 border-t border-amber-500/20">
-                        <span className="font-bold text-slate-700">Lucro Líquido Estimado:</span>
-                        <span className={`font-mono font-bold ${liveNetProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      <div className="flex justify-between items-center text-xs pt-2 border-t border-white/10">
+                        <span className="font-medium text-slate-300">Lucro Líquido Estimado:</span>
+                        <span
+                          className={`font-mono tabular-nums font-bold ${
+                            liveNetProfit >= 0 ? 'text-[#A3E635]' : 'text-rose-400'
+                          }`}
+                        >
                           R$ {liveNetProfit.toFixed(2)} ({liveMarginPercent.toFixed(1)}%)
                         </span>
                       </div>
                     </div>
 
-                    {/* Preço Oficial Sugerido pela Fórmula */}
-                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2.5 text-xs">
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5 text-xs">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
-                          <Sliders size={14} className="text-amber-600" />
+                          <Sliders size={14} className="text-emerald-600" />
                           <span className="font-bold text-slate-900">Preço Sugerido Oficial</span>
                         </div>
-                        <span className="text-[10px] font-mono px-2 py-0.5 bg-slate-200/70 text-slate-700 rounded-md font-bold">
+                        <span className="text-[11px] font-mono text-slate-600 font-semibold">
                           Margem: {targetMarginPercent}%
                         </span>
                       </div>
 
-                      <p className="text-[10.5px] text-slate-500 leading-snug">
-                        Fórmula: <code className="font-mono bg-white px-1 py-0.5 rounded border border-slate-200 text-slate-700">(Custo Fab + Custos Fixos) / (1 − Taxas − Margem)</code>
-                      </p>
-
                       {isInvalid ? (
-                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px] leading-tight">
-                          ⚠️ {officialPricing.errorMessage || 'Soma de taxas e margem excede 100%.'}
+                        <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-[11px]">
+                          {officialPricing.errorMessage || 'Soma de taxas e margem excede 100%.'}
                         </div>
                       ) : (
                         <div className="flex items-center justify-between pt-1">
                           <div>
-                            <span className="text-slate-400 text-[10px] block font-mono">Sugerido (Markup {officialPricing.markupPercent}%)</span>
-                            <span className="text-base font-black font-mono text-emerald-700">
+                            <span className="text-slate-400 text-[10px] block font-mono">
+                              Sugerido (Markup {officialPricing.markupPercent}%)
+                            </span>
+                            <span className="text-base font-bold font-mono tabular-nums text-emerald-700">
                               R$ {officialPricing.suggestedPrice.toFixed(2)}
                             </span>
                           </div>
                           <button
                             type="button"
-                            onClick={() => setFormData({ ...formData, sellingPrice: officialPricing.suggestedPrice })}
-                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-bold shadow-xs cursor-pointer transition-all active:scale-95"
+                            onClick={() =>
+                              setFormData({ ...formData, sellingPrice: officialPricing.suggestedPrice })
+                            }
+                            className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[11px] font-semibold cursor-pointer transition-all"
                           >
                             Aplicar Sugerido
                           </button>
@@ -1045,58 +1217,72 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       )}
                     </div>
 
-                    {/* Simulador Comercial sem alterar o preço oficial */}
-                    <div className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5 bg-white text-xs">
+                    {/* Simulação Comercial */}
+                    <div className="border border-slate-200/80 rounded-xl p-3.5 space-y-2.5 bg-white text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-800 flex items-center gap-1">
-                          <Sparkles size={13} className="text-amber-500" /> Simulação Comercial
+                        <span className="font-semibold text-slate-800 flex items-center gap-1.5">
+                          <Sparkles size={13} className="text-emerald-600" /> Simulação Comercial
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowSimulator(!showSimulator)}
-                          className="text-[10.5px] text-amber-700 hover:underline font-bold cursor-pointer"
+                          className="text-[11px] text-emerald-700 hover:underline font-semibold cursor-pointer"
                         >
                           {showSimulator ? 'Ocultar' : 'Simular Margens'}
                         </button>
                       </div>
 
                       {showSimulator && (
-                        <div className="space-y-3 pt-2 border-t border-slate-100 animate-slide-in-up">
+                        <div className="space-y-3 pt-2 border-t border-slate-100">
                           <div className="grid grid-cols-2 gap-2">
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Margem Desejada (%)</label>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                Margem (%)
+                              </label>
                               <input
                                 type="number"
                                 min="1"
                                 max="90"
                                 value={simulationMargin}
-                                onChange={(e) => setSimulationMargin(Math.max(1, Math.min(90, Number(e.target.value))))}
+                                onChange={(e) =>
+                                  setSimulationMargin(
+                                    Math.max(1, Math.min(90, Number(e.target.value)))
+                                  )
+                                }
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold font-mono text-xs"
                               />
                             </div>
                             <div>
-                              <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Taxas / Canal (%)</label>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
+                                Taxas (%)
+                              </label>
                               <input
                                 type="number"
                                 min="0"
                                 max="40"
                                 value={simulationTax}
-                                onChange={(e) => setSimulationTax(Math.max(0, Math.min(40, Number(e.target.value))))}
+                                onChange={(e) =>
+                                  setSimulationTax(Math.max(0, Math.min(40, Number(e.target.value))))
+                                }
                                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 font-bold font-mono text-xs"
                               />
                             </div>
                           </div>
 
-                          <div className="bg-amber-50/60 border border-amber-200/60 rounded-xl p-2.5 flex items-center justify-between">
+                          <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-2.5 flex items-center justify-between">
                             <div>
-                              <span className="text-[10px] text-amber-900 block font-bold">Preço Simulado</span>
-                              <span className="text-sm font-black font-mono text-slate-900">
+                              <span className="text-[10px] text-slate-500 block font-semibold">
+                                Preço Simulado
+                              </span>
+                              <span className="text-sm font-bold font-mono tabular-nums text-slate-900">
                                 R$ {simPricing.suggestedPrice.toFixed(2)}
                               </span>
                             </div>
                             <div className="text-right">
-                              <span className="text-[10px] text-amber-900 block font-bold">Lucro Simulado</span>
-                              <span className="text-xs font-mono font-bold text-emerald-700">
+                              <span className="text-[10px] text-slate-500 block font-semibold">
+                                Lucro Simulado
+                              </span>
+                              <span className="text-xs font-mono tabular-nums font-bold text-emerald-700">
                                 R$ {simPricing.estimatedNetProfit.toFixed(2)} ({simulationMargin}%)
                               </span>
                             </div>
@@ -1108,16 +1294,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                 );
               })()}
 
-              {/* Payment Variations Overrides */}
-              <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-3">
-                <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center justify-between border-b border-slate-100 pb-2">
+              {/* Payment Variations */}
+              <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-3">
+                <h4 className="font-bold text-sm text-slate-900 flex items-center justify-between border-b border-slate-100 pb-2">
                   <span>Variações por Forma de Pagamento</span>
                   <CreditCard size={15} className="text-slate-400" />
                 </h4>
 
                 <div className="space-y-2.5 text-xs">
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Cartão à Vista 1x (%)
                     </label>
                     <input
@@ -1125,12 +1311,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       step="0.1"
                       value={customFeeCard1x}
                       onChange={(e) => setCustomFeeCard1x(Number(e.target.value))}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold"
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono tabular-nums font-bold"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Cartão Parcelado 12x (%)
                     </label>
                     <input
@@ -1138,12 +1323,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       step="0.1"
                       value={customFeeCard12x}
                       onChange={(e) => setCustomFeeCard12x(Number(e.target.value))}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold"
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono tabular-nums font-bold"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Marketplace / Shopee (%)
                     </label>
                     <input
@@ -1151,32 +1335,29 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                       step="0.1"
                       value={customFeeMarketplace}
                       onChange={(e) => setCustomFeeMarketplace(Number(e.target.value))}
-                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono font-bold"
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-mono tabular-nums font-bold"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Bottom Submit Buttons */}
               <div className="pt-2 flex flex-col gap-2">
                 <button
                   type="submit"
-                  className="w-full py-3.5 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-2xl shadow-lg cursor-pointer transition-all active:scale-95 flex items-center justify-center gap-2 text-sm"
+                  className="w-full py-3 bg-[#11161D] hover:bg-slate-800 text-white font-semibold rounded-xl shadow-xs cursor-pointer transition-all flex items-center justify-center gap-2 text-xs"
                 >
-                  <Check size={18} className="text-amber-400" />
+                  <Check size={16} className="text-[#84CC16]" />
                   {isEditMode ? 'Salvar Alterações do Produto' : 'Cadastrar Produto no Catálogo'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveScreen('list')}
-                  className="w-full py-2.5 border border-slate-200 hover:bg-slate-100 rounded-2xl text-xs font-bold text-slate-500 cursor-pointer transition-colors"
+                  className="w-full py-2.5 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-semibold text-slate-600 cursor-pointer transition-colors"
                 >
                   Cancelar e Voltar à Lista
                 </button>
               </div>
-
             </div>
-
           </div>
         </form>
       </div>
@@ -1184,60 +1365,61 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   }
 
   // -------------------------------------------------------------
-  // DEDICATED SCREEN: FICHA TÉCNICA & COMPOSIÇÃO DETALHADA (SEM MODAL)
+  // DEDICATED SCREEN: FICHA TÉCNICA & COMPOSIÇÃO DETALHADA
   // -------------------------------------------------------------
   if (activeScreen === 'detail' && selectedProduct) {
     const bd = calculateProductCostBreakdown(selectedProduct, inventory, settings);
     const netProfit = selectedProduct.sellingPrice - bd.totalBaseCost;
-    const marginPercent = selectedProduct.sellingPrice > 0 ? (netProfit / selectedProduct.sellingPrice) * 100 : 0;
+    const marginPercent =
+      selectedProduct.sellingPrice > 0 ? (netProfit / selectedProduct.sellingPrice) * 100 : 0;
 
     return (
       <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
-        {/* Navigation Breadcrumb & Header */}
-        <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+        <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-2xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
                 <button
                   type="button"
                   onClick={() => setActiveScreen('list')}
-                  className="hover:text-amber-700 transition-colors flex items-center gap-1 cursor-pointer"
+                  className="hover:text-slate-900 transition-colors flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft size={14} />
                   Produtos (Composição)
                 </button>
                 <ChevronRight size={13} className="text-slate-300" />
-                <span className="text-amber-800 font-bold">Ficha Técnica & DRE</span>
+                <span className="text-slate-900 font-bold">Ficha Técnica & DRE</span>
               </div>
-              <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2">
+              <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
                 {selectedProduct.name}
               </h2>
               <p className="text-xs text-slate-500 font-mono">
-                Código SKU: <strong>{selectedProduct.sku}</strong> • Categoria: <strong>{selectedProduct.category}</strong>
+                SKU: <strong>{selectedProduct.sku}</strong> · Categoria:{' '}
+                <strong>{selectedProduct.category}</strong>
               </p>
             </div>
 
-            <div className="flex items-center gap-2.5 self-start sm:self-auto shrink-0 print:hidden">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0 print:hidden">
               <button
                 type="button"
                 onClick={() => setActiveScreen('list')}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 font-bold text-xs cursor-pointer transition-colors"
+                className="px-3.5 py-2 min-h-[38px] sm:min-h-0 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer transition-colors"
               >
                 Voltar ao Catálogo
               </button>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer transition-colors flex items-center gap-1.5"
+                className="px-3.5 py-2 min-h-[38px] sm:min-h-0 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold text-xs cursor-pointer transition-colors"
               >
                 Imprimir Ficha
               </button>
               <button
                 type="button"
                 onClick={() => handleOpenEdit(selectedProduct)}
-                className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer transition-all shadow-md active:scale-95 flex items-center gap-1.5"
+                className="px-4 py-2 min-h-[38px] sm:min-h-0 rounded-xl bg-[#11161D] hover:bg-slate-800 text-white font-semibold text-xs cursor-pointer transition-all flex items-center gap-1.5"
               >
-                <Edit3 size={14} className="text-amber-400" />
+                <Edit3 size={14} className="text-[#84CC16]" />
                 Editar Produto
               </button>
             </div>
@@ -1246,43 +1428,48 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
 
         {/* Top KPIs Summary Bar */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Preço de Venda (Pix)</span>
-            <span className="text-xl font-bold font-mono text-slate-900 mt-1 block">
+          <div className="bg-[#11161D] text-white p-4 rounded-2xl">
+            <span className="text-xs font-medium text-slate-300 block">Preço de Venda (Pix)</span>
+            <span className="text-xl font-bold font-mono tabular-nums text-white mt-1 block">
               R$ {selectedProduct.sellingPrice.toFixed(2)}
             </span>
           </div>
-
-          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Custo Total Base</span>
-            <span className="text-xl font-bold font-mono text-slate-900 mt-1 block">
+          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-2xs">
+            <span className="text-xs font-medium text-slate-500 block">Custo Total Base</span>
+            <span className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1 block">
               R$ {bd.totalBaseCost.toFixed(2)}
             </span>
           </div>
-
-          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Lucro Líquido Real</span>
-            <span className={`text-xl font-bold font-mono mt-1 block ${netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-2xs">
+            <span className="text-xs font-medium text-slate-500 block">Lucro Líquido Real</span>
+            <span
+              className={`text-xl font-bold font-mono tabular-nums mt-1 block ${
+                netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+              }`}
+            >
               R$ {netProfit.toFixed(2)}
             </span>
           </div>
-
-          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Margem de Lucro</span>
-            <span className={`text-xl font-bold font-mono mt-1 block ${marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'}`}>
+          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-2xs">
+            <span className="text-xs font-medium text-slate-500 block">Margem de Lucro</span>
+            <span
+              className={`text-xl font-bold font-mono tabular-nums mt-1 block ${
+                marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'
+              }`}
+            >
               {marginPercent.toFixed(1)}%
             </span>
           </div>
         </div>
 
         {/* Dedicated Tabs Navigation */}
-        <div className="bg-white border border-slate-200/80 rounded-3xl shadow-xs overflow-hidden">
-          <div className="flex border-b border-slate-150 bg-slate-50/50 px-6 gap-2 text-xs font-bold">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs overflow-hidden">
+          <div className="flex border-b border-slate-100 bg-slate-50/50 px-6 gap-2 text-xs font-semibold overflow-x-auto">
             <button
               onClick={() => setDetailTab('bom')}
-              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 ${
-                detailTab === 'bom' 
-                  ? 'border-amber-600 text-amber-900 font-extrabold bg-white' 
+              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+                detailTab === 'bom'
+                  ? 'border-slate-900 text-slate-900 font-bold bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -1291,9 +1478,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
             </button>
             <button
               onClick={() => setDetailTab('indirects')}
-              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 ${
-                detailTab === 'indirects' 
-                  ? 'border-amber-600 text-amber-900 font-extrabold bg-white' 
+              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+                detailTab === 'indirects'
+                  ? 'border-slate-900 text-slate-900 font-bold bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -1302,9 +1489,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
             </button>
             <button
               onClick={() => setDetailTab('payments')}
-              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 ${
-                detailTab === 'payments' 
-                  ? 'border-amber-600 text-amber-900 font-extrabold bg-white' 
+              className={`py-3.5 px-4 border-b-2 transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+                detailTab === 'payments'
+                  ? 'border-slate-900 text-slate-900 font-bold bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
               }`}
             >
@@ -1314,108 +1501,145 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
           </div>
 
           <div className="p-6">
-            {/* TAB 1: BOM */}
             {detailTab === 'bom' && (
               <div className="space-y-5">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-150">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/70">
                   <div>
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Custo dos Insumos Diretos</p>
-                    <h4 className="text-xl font-bold font-mono text-slate-900 mt-0.5">R$ {bd.materialsCost.toFixed(2)}</h4>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Custo dos Insumos Diretos
+                    </p>
+                    <h4 className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                      R$ {bd.materialsCost.toFixed(2)}
+                    </h4>
                   </div>
                   <div className="text-left sm:text-right">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">+ Margem de Perda ({bd.lossPercent}%)</p>
-                    <h4 className="text-xl font-bold font-mono text-amber-700 mt-0.5">R$ {bd.lossCost.toFixed(2)}</h4>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      + Margem de Perda ({bd.lossPercent}%)
+                    </p>
+                    <h4 className="text-xl font-bold font-mono tabular-nums text-amber-700 mt-0.5">
+                      R$ {bd.lossCost.toFixed(2)}
+                    </h4>
                   </div>
                 </div>
 
-                <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs">
-                  <div className="flex justify-between items-center px-4 py-2.5 bg-slate-100/70 font-bold text-slate-500 uppercase text-[10px] tracking-wider">
-                    <span>Matéria-Prima</span>
-                    <span>Custo Unit.</span>
-                    <span>Qtd Usada</span>
-                    <span className="text-right">Custo Total</span>
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
+                  <div className="hidden sm:grid grid-cols-12 px-4 py-2.5 bg-slate-50/80 font-semibold text-slate-500 uppercase text-[10.5px] tracking-wider">
+                    <span className="col-span-5">Matéria-Prima</span>
+                    <span className="col-span-3">Custo Unit.</span>
+                    <span className="col-span-2">Qtd Usada</span>
+                    <span className="col-span-2 text-right">Custo Total</span>
                   </div>
 
                   {bd.materialsList.map((item, idx) => (
-                    <div key={idx} className="flex justify-between items-center px-4 py-3 text-slate-800 font-medium">
-                      <span className="font-bold text-slate-900 w-1/3">{item.name}</span>
-                      <span className="font-mono text-slate-500">R$ {item.unitValue.toFixed(2)} / {item.unit}</span>
-                      <span className="font-mono">{item.quantity} {item.unit}</span>
-                      <span className="font-mono font-bold text-slate-900 text-right">R$ {item.totalCost.toFixed(2)}</span>
-                    </div>
+                    <React.Fragment key={idx}>
+                      <div className="sm:hidden p-3.5 flex items-center justify-between gap-2 bg-white">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">{item.name}</p>
+                          <p className="text-[10.5px] font-mono text-slate-500 mt-0.5">
+                            {item.quantity} {item.unit} × R$ {item.unitValue.toFixed(2)}
+                          </p>
+                        </div>
+                        <span className="font-mono tabular-nums font-bold text-slate-900 shrink-0">
+                          R$ {item.totalCost.toFixed(2)}
+                        </span>
+                      </div>
+
+                      <div className="hidden sm:grid grid-cols-12 items-center px-4 py-3 text-slate-800 font-medium">
+                        <span className="col-span-5 font-semibold text-slate-900">{item.name}</span>
+                        <span className="col-span-3 font-mono tabular-nums text-slate-500">
+                          R$ {item.unitValue.toFixed(2)} / {item.unit}
+                        </span>
+                        <span className="col-span-2 font-mono tabular-nums">
+                          {item.quantity} {item.unit}
+                        </span>
+                        <span className="col-span-2 font-mono tabular-nums font-bold text-slate-900 text-right">
+                          R$ {item.totalCost.toFixed(2)}
+                        </span>
+                      </div>
+                    </React.Fragment>
                   ))}
 
                   {bd.materialsList.length === 0 && (
-                    <p className="p-8 text-center text-slate-400 italic">Nenhuma matéria-prima cadastrada na composição deste produto.</p>
+                    <p className="p-8 text-center text-slate-400">
+                      Nenhuma matéria-prima cadastrada na composição deste produto.
+                    </p>
                   )}
                 </div>
               </div>
             )}
 
-            {/* TAB 2: INDIRECTS & LABOR */}
             {detailTab === 'indirects' && (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-150 space-y-3">
-                    <h5 className="font-bold text-xs uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                      <Clock size={15} className="text-amber-600" /> Mão de Obra Direta
-                    </h5>
-                    <div className="space-y-2 text-xs pt-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Tempo de Fabricação:</span>
-                        <span className="font-bold text-slate-800 font-mono">{bd.laborTimeMin} minutos</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Valor da Hora:</span>
-                        <span className="font-bold text-slate-800 font-mono">R$ {bd.laborHourlyRate.toFixed(2)}/h</span>
-                      </div>
-                      <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-amber-900">
-                        <span>Custo da Mão de Obra:</span>
-                        <span className="font-mono">R$ {bd.laborCost.toFixed(2)}</span>
-                      </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200/70 space-y-3">
+                  <h5 className="font-bold text-xs uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                    <Clock size={15} className="text-emerald-600" /> Mão de Obra Direta
+                  </h5>
+                  <div className="space-y-2 text-xs pt-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Tempo de Fabricação:</span>
+                      <span className="font-bold text-slate-800 font-mono tabular-nums">
+                        {bd.laborTimeMin} minutos
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Valor da Hora:</span>
+                      <span className="font-bold text-slate-800 font-mono tabular-nums">
+                        R$ {bd.laborHourlyRate.toFixed(2)}/h
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
+                      <span>Custo da Mão de Obra:</span>
+                      <span className="font-mono tabular-nums">R$ {bd.laborCost.toFixed(2)}</span>
                     </div>
                   </div>
+                </div>
 
-                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-150 space-y-3">
-                    <h5 className="font-bold text-xs uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                      <Package size={15} className="text-amber-600" /> Custos Indiretos & Operacionais
-                    </h5>
-                    <div className="space-y-1.5 text-xs pt-1">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Embalagem:</span>
-                        <span className="font-mono">R$ {bd.costEmbalagem.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Energia Elétrica:</span>
-                        <span className="font-mono">R$ {bd.costEnergia.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Ferramentas & Desgaste:</span>
-                        <span className="font-mono">R$ {bd.costFerramentas.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Custos de Ateliê:</span>
-                        <span className="font-mono">R$ {bd.costOperacional.toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-amber-900">
-                        <span>Total Custos Indiretos:</span>
-                        <span className="font-mono">R$ {bd.indirectCostsTotal.toFixed(2)}</span>
-                      </div>
+                <div className="bg-slate-50 p-5 rounded-xl border border-slate-200/70 space-y-3">
+                  <h5 className="font-bold text-xs uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
+                    <Package size={15} className="text-emerald-600" /> Custos Indiretos &
+                    Operacionais
+                  </h5>
+                  <div className="space-y-1.5 text-xs pt-1">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Embalagem:</span>
+                      <span className="font-mono tabular-nums">
+                        R$ {bd.costEmbalagem.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Energia Elétrica:</span>
+                      <span className="font-mono tabular-nums">R$ {bd.costEnergia.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Ferramentas & Desgaste:</span>
+                      <span className="font-mono tabular-nums">
+                        R$ {bd.costFerramentas.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Custos de Ateliê:</span>
+                      <span className="font-mono tabular-nums">
+                        R$ {bd.costOperacional.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold text-slate-900">
+                      <span>Total Custos Indiretos:</span>
+                      <span className="font-mono tabular-nums">
+                        R$ {bd.indirectCostsTotal.toFixed(2)}
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* TAB 3: PAYMENTS TABLE */}
             {detailTab === 'payments' && (
               <div className="space-y-4">
                 <p className="text-xs text-slate-500">
-                  Tabela de variação de preços e margem de contribuição conforme o canal e meio de pagamento escolhido pelo cliente.
+                  Tabela de variação de preços e margem de contribuição conforme o canal e meio de pagamento.
                 </p>
-
-                <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs">
-                  <div className="grid grid-cols-12 px-4 py-2.5 bg-slate-100/70 font-bold text-slate-500 uppercase text-[10px] tracking-wider">
+                <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100 text-xs">
+                  <div className="hidden sm:grid grid-cols-12 px-4 py-2.5 bg-slate-50/80 font-semibold text-slate-500 uppercase text-[10.5px] tracking-wider">
                     <span className="col-span-4">Meio de Pagamento</span>
                     <span className="col-span-2 text-center">Taxa (%)</span>
                     <span className="col-span-2 text-right">Preço Final</span>
@@ -1424,24 +1648,52 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
                   </div>
 
                   {bd.paymentVariations.map((v) => (
-                    <div key={v.methodId} className="grid grid-cols-12 items-center px-4 py-3 font-medium">
-                      <span className="col-span-4 font-bold text-slate-900 flex items-center gap-1.5">
-                        <CreditCard size={13} className="text-amber-600" />
-                        {v.methodLabel}
-                      </span>
-                      <span className="col-span-2 text-center font-mono text-slate-500">
-                        {v.feePercent}%
-                      </span>
-                      <span className="col-span-2 text-right font-mono font-bold text-slate-900">
-                        R$ {v.appliedPrice.toFixed(2)}
-                      </span>
-                      <span className={`col-span-2 text-right font-mono font-bold ${v.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                        R$ {v.netProfit.toFixed(2)}
-                      </span>
-                      <span className={`col-span-2 text-right font-mono font-bold ${v.marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'}`}>
-                        {v.marginPercent.toFixed(1)}%
-                      </span>
-                    </div>
+                    <React.Fragment key={v.methodId}>
+                      <div className="sm:hidden p-3.5 space-y-1.5 bg-white">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900 flex items-center gap-1.5">
+                            <CreditCard size={13} className="text-emerald-600 shrink-0" />
+                            {v.methodLabel}
+                          </span>
+                          <span className="font-mono tabular-nums font-bold text-slate-900">
+                            R$ {v.appliedPrice.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums text-slate-500">
+                          <span>Taxa: {v.feePercent}%</span>
+                          <span className={v.netProfit >= 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
+                            Lucro R$ {v.netProfit.toFixed(2)} ({v.marginPercent.toFixed(1)}%)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="hidden sm:grid grid-cols-12 items-center px-4 py-3 font-medium">
+                        <span className="col-span-4 font-semibold text-slate-900 flex items-center gap-1.5">
+                          <CreditCard size={13} className="text-emerald-600" />
+                          {v.methodLabel}
+                        </span>
+                        <span className="col-span-2 text-center font-mono tabular-nums text-slate-500">
+                          {v.feePercent}%
+                        </span>
+                        <span className="col-span-2 text-right font-mono tabular-nums font-bold text-slate-900">
+                          R$ {v.appliedPrice.toFixed(2)}
+                        </span>
+                        <span
+                          className={`col-span-2 text-right font-mono tabular-nums font-bold ${
+                            v.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          R$ {v.netProfit.toFixed(2)}
+                        </span>
+                        <span
+                          className={`col-span-2 text-right font-mono tabular-nums font-bold ${
+                            v.marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {v.marginPercent.toFixed(1)}%
+                        </span>
+                      </div>
+                    </React.Fragment>
                   ))}
                 </div>
               </div>
@@ -1453,211 +1705,776 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
   }
 
   // -------------------------------------------------------------
-  // LIST SCREEN: CATÁLOGO DE PRODUTOS E CARDS
+  // LIST SCREEN (VAULT MODEL)
   // -------------------------------------------------------------
   return (
     <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
-      
-      {/* PageHeader & FilterBar */}
-      <PageHeader
+      {/* 1. VAULT HEADER */}
+      <VaultHeader
         title="Produtos & Composição"
-        description="Catálogo de terços, artigos sacros e composições de matérias-primas com cálculo automatizado de custos."
-        actions={
-          <Button
+        subtitle="Catálogo de artigos sacros, fichas técnicas (BOM), tempos de bancada e rentabilidade real."
+        search={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setProductsPage(1);
+        }}
+        searchPlaceholder="Buscar por nome, SKU ou categoria..."
+        utilities={
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-slate-200/90">
+            <button
+              type="button"
+              onClick={() => setCatalogMode('grid')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                catalogMode === 'grid'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid size={13} />
+              <span>Vitrine</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCatalogMode('table')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                catalogMode === 'table'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <List size={13} />
+              <span>Tabela</span>
+            </button>
+          </div>
+        }
+        primaryAction={
+          <button
+            type="button"
             onClick={handleOpenAdd}
             disabled={isExpired}
-            leftIcon={<Plus size={15} className="text-amber-400" />}
-            title={isExpired ? 'Assinatura expirada: regularize para criar produtos' : 'Cadastrar Novo Produto'}
+            title={
+              isExpired
+                ? 'Assinatura expirada: regularize para criar produtos'
+                : 'Cadastrar Novo Produto'
+            }
+            className="px-4 py-2 rounded-xl bg-[#11161D] hover:bg-slate-800 disabled:opacity-45 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
           >
-            Novo Produto
-          </Button>
+            <Plus size={14} className="text-[#84CC16]" />
+            <span>Novo Produto</span>
+          </button>
         }
       />
 
-      <FilterBar
-        search={search}
-        onSearchChange={(val) => { setSearch(val); setProductsPage(1); }}
-        searchPlaceholder="Buscar por nome, SKU..."
-        filterOptions={[
-          { value: 'all', label: 'Todas as Categorias' },
-          ...categories.map(c => ({ value: c, label: c }))
-        ]}
-        selectedFilter={selectedCategory}
-        onFilterChange={(val) => { setSelectedCategory(val); setProductsPage(1); }}
-      />
+      {/* 2. VAULT 4-CARD KPI STRIP */}
+      <MotionReveal>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <VaultKpiSparkCard
+          id="products-total"
+          variant="obsidian"
+          icon={<Package size={17} />}
+          label="Total de Produtos"
+          value={totalProducts}
+          deltaText={`${withBomCount} com composição BOM (${withBomPct}%)`}
+          trend={withBomPct >= 70 ? 'up' : 'neutral'}
+          sparkData={
+            productMetrics.slice(0, 6).map((m) => m.prod.sellingPrice).length >= 2
+              ? productMetrics.slice(0, 6).map((m) => m.prod.sellingPrice)
+              : [80, 110, 95, 140, 125, 160]
+          }
+          onActionClick={() => {
+            setOnlyNeedsReview(false);
+            setSelectedCategory('all');
+            setProductsPage(1);
+          }}
+        />
 
-      {/* Grid of Products Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {paginatedProducts.map((prod) => {
-          const breakdown = calculateProductCostBreakdown(prod, inventory, settings);
-          const netProfit = prod.sellingPrice - breakdown.totalBaseCost;
-          const marginPercent = prod.sellingPrice > 0 ? (netProfit / prod.sellingPrice) * 100 : 0;
-          const card12xVar = breakdown.paymentVariations.find(v => v.methodId === 'card_12x');
+        <VaultKpiSparkCard
+          id="products-avg-price"
+          variant="light"
+          icon={<DollarSign size={17} />}
+          label="Preço Médio de Venda"
+          value={`R$ ${avgSellingPrice.toLocaleString('pt-BR', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          })}`}
+          deltaText={`Custo base médio R$ ${avgBaseCost.toFixed(2)}`}
+          trend={avgSellingPrice > avgBaseCost ? 'up' : 'down'}
+          accentHex="#10B981"
+          sparkData={
+            productMetrics.slice(0, 6).map((m) => m.netProfit).length >= 2
+              ? productMetrics.slice(0, 6).map((m) => Math.max(0, m.netProfit))
+              : [30, 55, 45, 70, 65, 90]
+          }
+        />
 
-          return (
-            <div 
-              key={prod.id} 
-              className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between group"
-            >
+        <VaultKpiGaugeCard
+          id="products-margin"
+          icon={<Percent size={17} />}
+          label="Margem Média Catálogo"
+          value={`${avgMargin.toFixed(1)}%`}
+          deltaText={
+            reviewQueue.length > 0
+              ? `${reviewQueue.length} produto(s) p/ revisar`
+              : 'Todas as margens saudáveis'
+          }
+          trend={avgMargin >= 35 ? 'up' : 'down'}
+          gaugePercent={Math.max(0, Math.min(100, avgMargin))}
+          gaugeTopLabel={`${avgMargin.toFixed(0)}%`}
+          gaugeBottomLabel="Margem"
+          tone={avgMargin >= 35 ? 'emerald' : 'amber'}
+          onActionClick={() => onNavigate?.('pricing')}
+          actionTitle="Abrir Motor de Precificação"
+        />
+
+        <VaultKpiGaugeCard
+          id="products-bom"
+          icon={<Clock size={17} />}
+          label="Tempo Médio de Montagem"
+          value={`${avgProdTime} min`}
+          deltaText={`${withBomPct}% dos SKUs com receita BOM`}
+          trend="up"
+          gaugePercent={withBomPct}
+          gaugeTopLabel={`${withBomCount}`}
+          gaugeBottomLabel="Com BOM"
+          tone="indigo"
+          onActionClick={() => {
+            setOnlyNeedsReview((prev) => !prev);
+            setProductsPage(1);
+          }}
+          active={onlyNeedsReview}
+        />
+      </div>
+      </MotionReveal>
+
+      {/* 3. MIDDLE ANALYTICAL & CATEGORY-TABBED SPLIT ROW */}
+      <MotionReveal inView delay={0.04}>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-6">
+          <VaultSplineChartCard
+            title="Preço de Venda vs Custo Base (BOM + MO)"
+            subtitle="Margem bruta visual por produto do catálogo ativo"
+            primaryLabel="Preço Venda (R$)"
+            secondaryLabel="Custo Real (R$)"
+            primaryColor="#84CC16"
+            secondaryColor="#94A3B8"
+            data={splineData}
+            valueFormatter={(v) => `R$ ${v.toFixed(0)}`}
+            hasSliceNav={filteredProductMetrics.length > 6}
+            onPrevSlice={() => setChartOffset((prev) => Math.max(0, prev - 4))}
+            onNextSlice={() =>
+              setChartOffset((prev) =>
+                prev + 6 < filteredProductMetrics.length ? prev + 4 : prev
+              )
+            }
+          />
+        </div>
+
+        <div className="xl:col-span-6 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
               <div>
-                {/* Header Image with SKU badge */}
-                <div className="relative h-44 w-full bg-slate-100 overflow-hidden flex items-center justify-center">
-                  {prod.image ? (
-                    <img 
-                      src={prod.image} 
-                      alt={prod.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                        const fallback = e.currentTarget.parentElement?.querySelector('.product-fallback');
-                        if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                      }}
-                    />
-                  ) : null}
-                  <div className={`product-fallback w-full h-full flex flex-col items-center justify-center bg-slate-100 text-amber-700/60 p-4 ${prod.image ? 'hidden' : 'flex'}`}>
-                    <Sparkles size={28} className="text-amber-600/70 mb-1" />
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{prod.category}</span>
-                  </div>
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent pointer-events-none" />
-                  
-                  <div className="absolute top-3 left-3">
-                    <span className="px-2.5 py-1 rounded-md bg-white/90 backdrop-blur-xs text-[10px] font-extrabold text-slate-800 uppercase font-mono tracking-wider shadow-xs">
-                      {prod.sku}
-                    </span>
-                  </div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+                  Categorias & Fichas Técnicas
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Filtre por linha de artigos sacros ou acesse direto a composição
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                disabled={isExpired}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+              >
+                + Novo
+              </button>
+            </div>
 
-                  <div className="absolute bottom-3 left-3 right-3 flex justify-between items-end">
-                    <div>
-                      <span className="text-[10px] font-bold text-amber-300 uppercase block tracking-wider">
-                        Preço Base (Pix)
-                      </span>
-                      <span className="text-white text-lg font-black font-serif">
-                        R$ {prod.sellingPrice.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </span>
+            {/* Category Tag Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  setOnlyNeedsReview(false);
+                  setProductsPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  selectedCategory === 'all' && !onlyNeedsReview
+                    ? 'bg-[#11161D] text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                }`}
+              >
+                Todas ({activeProducts.length})
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    setOnlyNeedsReview(false);
+                    setProductsPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    selectedCategory === cat
+                      ? 'bg-[#11161D] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Compact High-Density Table */}
+            <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100">
+              <div className="hidden sm:grid grid-cols-12 px-3 py-2 bg-slate-50/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <span className="col-span-5">Produto / SKU</span>
+                <span className="col-span-2 text-right">Custo</span>
+                <span className="col-span-2 text-right">Preço</span>
+                <span className="col-span-3 text-right">Ações</span>
+              </div>
+              {filteredProductMetrics.slice(0, 5).map(({ prod, breakdown }) => (
+                <React.Fragment key={prod.id}>
+                  {/* Mobile Compact Row (< sm) */}
+                  <div className="sm:hidden flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs hover:bg-slate-50/70 transition-colors">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                        {prod.image ? (
+                          <img
+                            src={prod.image}
+                            alt={prod.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Sparkles size={13} className="text-amber-600" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{prod.name}</p>
+                        <p className="text-[10.5px] font-mono tabular-nums text-slate-500 mt-0.5">
+                          Custo R$ {breakdown.totalBaseCost.toFixed(0)} · <strong className="text-slate-900">R$ {prod.sellingPrice.toFixed(0)}</strong>
+                        </p>
+                      </div>
                     </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleViewDetail(prod)}
+                        title="Ver Ficha Técnica"
+                        className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                      >
+                        <Eye size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(prod)}
+                        title="Editar Produto"
+                        className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                      >
+                        <Edit3 size={14} />
+                      </button>
+                    </div>
+                  </div>
 
-                    {card12xVar && (
-                      <div className="text-right bg-slate-900/80 backdrop-blur-xs px-2 py-1 rounded-lg border border-white/10">
-                        <span className="text-[9px] font-bold text-slate-300 block">12x Sem Juros</span>
-                        <span className="text-amber-400 text-xs font-mono font-bold">
-                          R$ {card12xVar.appliedPrice.toFixed(2)}
+                  {/* Desktop Grid Row (>= sm) */}
+                  <div className="hidden sm:grid grid-cols-12 items-center px-3 py-2.5 text-xs hover:bg-slate-50/70 transition-colors">
+                    <div className="col-span-5 flex items-center gap-2 min-w-0 pr-2">
+                      <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                        {prod.image ? (
+                          <img
+                            src={prod.image}
+                            alt={prod.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Sparkles size={12} className="text-amber-600" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">{prod.name}</p>
+                        <p className="text-[10px] font-mono text-slate-400 truncate">{prod.sku}</p>
+                      </div>
+                    </div>
+                    <div className="col-span-2 text-right font-mono tabular-nums text-slate-600">
+                      R$ {breakdown.totalBaseCost.toFixed(0)}
+                    </div>
+                    <div className="col-span-2 text-right font-mono tabular-nums font-bold text-slate-900">
+                      R$ {prod.sellingPrice.toFixed(0)}
+                    </div>
+                    <div className="col-span-3 flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleViewDetail(prod)}
+                        title="Ver Ficha Técnica"
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                      >
+                        <Eye size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(prod)}
+                        title="Editar Produto"
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                      >
+                        <Edit3 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                </React.Fragment>
+              ))}
+              {filteredProductMetrics.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  Nenhum produto encontrado para o filtro atual.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      </MotionReveal>
+
+      {/* 4. FULL PRODUCT CATALOG (VITRINE GRID OR HIGH-DENSITY TABLE) */}
+      {catalogMode === 'grid' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {paginatedMetrics.map(({ prod, breakdown, netProfit, marginPercent }) => {
+            const card12xVar = breakdown.paymentVariations.find((v) => v.methodId === 'card_12x');
+
+            return (
+              <div
+                key={prod.id}
+                className="bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs erp-card-hover flex flex-col justify-between group"
+              >
+                <div>
+                  <div className="relative h-44 w-full bg-slate-100 overflow-hidden flex items-center justify-center">
+                    {prod.image ? (
+                      <img
+                        src={prod.image}
+                        alt={prod.name}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-50 text-amber-700/70 p-4">
+                        <Sparkles size={26} className="text-amber-600/70 mb-1" />
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          {prod.category}
                         </span>
                       </div>
                     )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent pointer-events-none" />
+
+                    <div className="absolute top-3 left-3">
+                      <span className="px-2 py-0.5 rounded-md bg-white/95 text-[10px] font-bold text-slate-900 font-mono tracking-wider shadow-2xs">
+                        {prod.sku}
+                      </span>
+                    </div>
+
+                    <div className="absolute bottom-3 left-3 right-3 flex justify-between items-end">
+                      <div>
+                        <span className="text-[10px] font-semibold text-[#A3E635] block">
+                          Preço Base (Pix)
+                        </span>
+                        <span className="text-white text-lg font-bold font-mono tabular-nums">
+                          R${' '}
+                          {prod.sellingPrice.toLocaleString('pt-BR', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+
+                      {card12xVar && (
+                        <div className="text-right bg-[#11161D]/90 px-2.5 py-1 rounded-lg border border-white/10">
+                          <span className="text-[9.5px] font-medium text-slate-300 block">
+                            12x Sem Juros
+                          </span>
+                          <span className="text-[#A3E635] text-xs font-mono tabular-nums font-bold">
+                            R$ {card12xVar.appliedPrice.toFixed(2)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-5 space-y-3">
+                    <div>
+                      <span className="text-[11px] font-semibold text-slate-400">
+                        {prod.category}
+                      </span>
+                      <h3 className="font-bold text-base text-slate-900 mt-0.5 line-clamp-1">
+                        {prod.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-1 line-clamp-2 h-8 leading-normal">
+                        {prod.description || 'Sem descrição informada.'}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 bg-slate-50/80 p-3 rounded-xl border border-slate-200/70 text-center">
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-400">Custo Real</p>
+                        <p className="text-xs font-bold font-mono tabular-nums text-slate-800 mt-0.5">
+                          R$ {breakdown.totalBaseCost.toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-400">Lucro Líq.</p>
+                        <p
+                          className={`text-xs font-bold font-mono tabular-nums mt-0.5 ${
+                            netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          R$ {netProfit.toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold text-slate-400">Margem</p>
+                        <p
+                          className={`text-xs font-bold font-mono tabular-nums mt-0.5 ${
+                            netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                          }`}
+                        >
+                          {marginPercent.toFixed(1)}%
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between text-[11px] font-medium text-slate-500 pt-1">
+                      <span className="flex items-center gap-1 font-mono tabular-nums">
+                        <Clock size={12} className="text-slate-400" /> {prod.productionTimeMin} min
+                      </span>
+                      <span className="flex items-center gap-1 font-mono tabular-nums">
+                        <Layers size={12} className="text-slate-400" />{' '}
+                        {prod.composition?.length || 0} insumos BOM
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Info Content */}
-                <div className="p-5 space-y-3">
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{prod.category}</span>
-                    <h3 className="font-bold text-base text-slate-900 mt-0.5 line-clamp-1">{prod.name}</h3>
-                    <p className="text-xs text-slate-500 mt-1 line-clamp-2 h-8 leading-normal font-medium">
-                      {prod.description || 'Sem descrição informada.'}
-                    </p>
-                  </div>
+                <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
+                  <button
+                    type="button"
+                    onClick={() => handleViewDetail(prod)}
+                    className="px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 bg-white border border-slate-200 hover:border-slate-900 text-slate-700 hover:text-slate-900 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Eye size={13} />
+                    Ficha Técnica & DRE
+                  </button>
 
-                  {/* Indicators Grid */}
-                  <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-150 text-center">
-                    <div>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Custo Real</p>
-                      <p className="text-xs font-bold font-mono text-slate-800 mt-0.5">
-                        R$ {breakdown.totalBaseCost.toFixed(2)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Lucro Líq.</p>
-                      <p className={`text-xs font-bold font-mono mt-0.5 ${netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        R$ {netProfit.toFixed(2)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">Margem</p>
-                      <p className={`text-xs font-bold font-mono mt-0.5 ${netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                        {marginPercent.toFixed(1)}%
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Production specs */}
-                  <div className="flex justify-between text-[11px] font-medium text-slate-500 pt-1">
-                    <span className="flex items-center gap-1">
-                      <Clock size={12} className="text-slate-400" /> {prod.productionTimeMin} min produção
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Layers size={12} className="text-slate-400" /> {prod.composition?.length || 0} matérias-primas
-                    </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(prod)}
+                      className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-white text-slate-600 hover:text-slate-900 cursor-pointer transition-all"
+                      title="Editar Produto"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(prod.id, prod.name)}
+                      className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-600 hover:text-rose-600 cursor-pointer transition-all"
+                      title="Arquivar Produto"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
               </div>
+            );
+          })}
 
-              {/* Bottom Buttons */}
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between gap-2 bg-slate-50/50">
-                <button
-                  onClick={() => handleViewDetail(prod)}
-                  className="px-3 py-1.5 bg-white border border-slate-200 hover:border-amber-500 text-slate-700 hover:text-amber-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Eye size={13} />
-                  Ficha Técnica & DRE
-                </button>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={() => handleOpenEdit(prod)}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-white text-slate-600 hover:text-blue-600 cursor-pointer transition-all active:scale-95"
-                    title="Editar Produto em Página Própria"
+          {filteredProductMetrics.length === 0 && (
+            <div className="col-span-1 md:col-span-2 lg:col-span-3">
+              <EmptyState
+                icon={<Package size={32} className="text-slate-400" />}
+                title="Nenhum produto encontrado"
+                description="Nenhum produto cadastrado corresponde aos critérios ou categoria selecionada."
+                action={
+                  <Button
+                    onClick={handleOpenAdd}
+                    disabled={isExpired}
+                    size="sm"
+                    leftIcon={<Plus size={14} className="text-[#84CC16]" />}
                   >
-                    <Edit3 size={13} />
-                  </button>
-                  <button
-                    onClick={() => handleDelete(prod.id, prod.name)}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-600 hover:text-rose-600 cursor-pointer transition-all active:scale-95"
-                    title="Arquivar Produto"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </div>
-
+                    Cadastrar Primeiro Produto
+                  </Button>
+                }
+              />
             </div>
-          );
-        })}
+          )}
+        </div>
+      ) : (
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs overflow-hidden">
+          {/* Mobile Product Cards (< md) */}
+          <div className="block md:hidden divide-y divide-slate-100">
+            {paginatedMetrics.map(({ prod, breakdown, marginPercent }) => (
+              <div key={prod.id} className="p-4 space-y-3 bg-white">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-mono font-bold text-slate-500">{prod.sku}</span>
+                      <span className="text-[10px] text-slate-400">· {prod.category}</span>
+                    </div>
+                    <h4 className="font-bold text-xs text-slate-900 mt-0.5 truncate">{prod.name}</h4>
+                  </div>
+                  <span
+                    className={`text-xs font-mono tabular-nums font-bold shrink-0 ${
+                      marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {marginPercent.toFixed(1)}%
+                  </span>
+                </div>
 
-        {filteredProducts.length === 0 && (
-          <div className="col-span-1 md:col-span-2 lg:col-span-3">
-            <EmptyState
-              icon={<Package size={32} className="text-slate-400" />}
-              title="Nenhum produto encontrado"
-              description="Nenhum produto cadastrado corresponde aos critérios ou categoria selecionada."
-              action={
-                <Button
-                  onClick={handleOpenAdd}
-                  disabled={isExpired}
-                  size="sm"
-                  leftIcon={<Plus size={14} className="text-amber-400" />}
-                >
-                  Cadastrar Primeiro Produto
-                </Button>
-              }
-            />
+                <div className="grid grid-cols-3 gap-2 bg-slate-50/80 p-2.5 rounded-xl text-center border border-slate-200/60">
+                  <div>
+                    <span className="text-[9.5px] text-slate-400 block">BOM</span>
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-800">
+                      {prod.composition?.length || 0} itens
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9.5px] text-slate-400 block">Custo Real</span>
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-800">
+                      R$ {breakdown.totalBaseCost.toFixed(2)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9.5px] text-slate-400 block">Preço (Pix)</span>
+                    <span className="text-xs font-mono tabular-nums font-bold text-slate-900">
+                      R$ {prod.sellingPrice.toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleViewDetail(prod)}
+                    className="flex-1 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5 active:bg-slate-50 cursor-pointer"
+                  >
+                    <Eye size={13} />
+                    Ficha Técnica
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(prod)}
+                    title="Editar"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 text-slate-600 active:bg-slate-50 cursor-pointer"
+                  >
+                    <Edit3 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(prod.id, prod.name)}
+                    title="Arquivar"
+                    className="w-9 h-9 flex items-center justify-center rounded-xl border border-slate-200 text-rose-600 active:bg-rose-50 cursor-pointer"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
-        )}
-      </div>
 
-      {/* Standardized Pagination */}
+          <div className="hidden md:block overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4">SKU</th>
+                  <th className="py-3 px-4">Produto</th>
+                  <th className="py-3 px-4">Categoria</th>
+                  <th className="py-3 px-4 text-center">BOM</th>
+                  <th className="py-3 px-4 text-right">Custo Real</th>
+                  <th className="py-3 px-4 text-right">Preço (Pix)</th>
+                  <th className="py-3 px-4 text-right">Margem</th>
+                  <th className="py-3 px-4 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedMetrics.map(({ prod, breakdown, marginPercent }) => (
+                  <tr key={prod.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-slate-500">{prod.sku}</td>
+                    <td className="py-3 px-4 font-semibold text-slate-900">{prod.name}</td>
+                    <td className="py-3 px-4 text-slate-600">{prod.category}</td>
+                    <td className="py-3 px-4 text-center font-mono tabular-nums text-slate-600">
+                      {prod.composition?.length || 0}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                      R$ {breakdown.totalBaseCost.toFixed(2)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
+                      R$ {prod.sellingPrice.toFixed(2)}
+                    </td>
+                    <td
+                      className={`py-3 px-4 text-right font-mono tabular-nums font-bold ${
+                        marginPercent >= 30 ? 'text-emerald-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {marginPercent.toFixed(1)}%
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          onClick={() => handleViewDetail(prod)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                          title="Ficha Técnica"
+                        >
+                          <Eye size={13} />
+                        </button>
+                        <button
+                          onClick={() => handleOpenEdit(prod)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                          title="Editar"
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(prod.id, prod.name)}
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          title="Arquivar"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <Pagination
         currentPage={productsPage}
-        totalPages={Math.ceil(filteredProducts.length / productsPerPage)}
-        totalItems={filteredProducts.length}
+        totalPages={Math.ceil(filteredProductMetrics.length / productsPerPage)}
+        totalItems={filteredProductMetrics.length}
         itemsPerPage={productsPerPage}
         onPageChange={setProductsPage}
-        onItemsPerPageChange={(val) => { setProductsPerPage(val); setProductsPage(1); }}
+        onItemsPerPageChange={(val) => {
+          setProductsPerPage(val);
+          setProductsPage(1);
+        }}
         labelSingular="produto"
         labelPlural="produtos"
       />
 
-      {/* Delete confirmation modal */}
+      {/* 5. BOTTOM 3-COLUMN ACTIONABLE BENTO (Vault Pattern) */}
+      <MotionReveal inView delay={0.05}>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="md:col-span-2 lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+              Maiores Margens do Catálogo
+            </h3>
+            <span className="text-xs font-mono text-slate-400">Top {topMarginProducts.length}</span>
+          </div>
+
+          <div className="divide-y divide-slate-100 border border-slate-200/70 rounded-xl overflow-hidden">
+            {topMarginProducts.map(({ prod, netProfit, marginPercent }) => (
+              <button
+                key={prod.id}
+                type="button"
+                onClick={() => handleViewDetail(prod)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 transition-colors cursor-pointer text-left"
+              >
+                <div className="min-w-0 pr-2">
+                  <p className="font-semibold text-slate-900 truncate">{prod.name}</p>
+                  <p className="text-[10.5px] font-mono text-slate-400">
+                    Lucro R$ {netProfit.toFixed(2)}
+                  </p>
+                </div>
+                <span className="font-mono tabular-nums font-bold text-emerald-700 shrink-0">
+                  {marginPercent.toFixed(1)}%
+                </span>
+              </button>
+            ))}
+            {topMarginProducts.length === 0 && (
+              <div className="p-6 text-center text-xs text-slate-400">
+                Cadastre produtos para analisar a rentabilidade.
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="md:col-span-1 lg:col-span-3">
+          <VaultRecommendationCard
+            title="Otimizador de Margem"
+            description={
+              reviewQueue.length > 0
+                ? 'Itens sem composição BOM ou abaixo da margem mínima configurada.'
+                : 'Todos os produtos ativos possuem composição e margem saudável.'
+            }
+            metricValue={`${reviewQueue.length} ${reviewQueue.length === 1 ? 'Produto' : 'Produtos'}`}
+            metricLabel={`Média ${avgMargin.toFixed(0)}%`}
+            trendData={productMetrics.slice(0, 6).map((m) => Math.max(5, m.marginPercent))}
+            primaryLabel="Motor de Preços"
+            onPrimaryClick={() => {
+              if (onNavigate) onNavigate('pricing');
+              else handleOpenAdd();
+            }}
+            secondaryLabel="Filtrar Revisão"
+            onSecondaryClick={() => {
+              setOnlyNeedsReview((prev) => !prev);
+              setProductsPage(1);
+            }}
+          />
+        </div>
+
+        <div className="md:col-span-1 lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+              Atenção na Composição
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyNeedsReview(true);
+                setProductsPage(1);
+              }}
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+            >
+              <span>Ver Todos</span>
+              <ArrowRight size={12} />
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {reviewQueue.slice(0, 4).map(({ prod, hasBom, marginPercent }) => (
+              <div
+                key={prod.id}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/70 bg-slate-50/40"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">{prod.name}</p>
+                  <p className="text-[10.5px] font-mono text-amber-700">
+                    {!hasBom ? 'Sem receita BOM' : `Margem ${marginPercent.toFixed(1)}%`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(prod)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-900 hover:text-white text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
+                >
+                  Ajustar
+                </button>
+              </div>
+            ))}
+            {reviewQueue.length === 0 && (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Catálogo 100% estruturado e com margem adequada.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      </MotionReveal>
+
       <ConfirmDialog
         isOpen={Boolean(deleteConfirm)}
         onClose={() => setDeleteConfirm(null)}
@@ -1665,13 +2482,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({ initialScreen = 'lis
         title="Confirmar Arquivamento"
         description={
           <>
-            Deseja realmente arquivar o produto <strong className="text-slate-800">"{deleteConfirm?.name}"</strong>? Ele não aparecerá no catálogo ativo.
+            Deseja realmente arquivar o produto{' '}
+            <strong className="text-slate-800">"{deleteConfirm?.name}"</strong>? Ele não aparecerá no catálogo ativo.
           </>
         }
         confirmText="Arquivar Produto"
         variant="danger"
       />
-
     </div>
   );
 };

@@ -8,7 +8,9 @@ import {
 import { toast } from './Toast';
 import { Pagination } from './Pagination';
 import { PageHeader, StatCard, Badge, Button, EmptyState, ConfirmDialog } from './ui';
+import { MotionReveal } from './ui/MotionPrimitives';
 import { motion, AnimatePresence } from 'motion/react';
+import { formatDateBR, toDateIsoPrefix, getTodayLocalIso, addDaysLocal, isDateOverdue } from '../utils/date';
 import {
   DndContext,
   DragOverlay,
@@ -74,6 +76,7 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ orderId, childr
 export const ProductionView: React.FC = () => {
   const { orders, updateOrder, settings, products, inventory, cancelOrder } = useDb();
   const [activeTab, setActiveTab] = useState<'kanban' | 'archived'>('kanban');
+  const [mobileStageFilter, setMobileStageFilter] = useState<OrderStatus | 'all'>('all');
   const [activeDragOrderId, setActiveDragOrderId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -94,8 +97,8 @@ export const ProductionView: React.FC = () => {
   const [customEnd, setCustomEnd] = useState('');
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear().toString());
 
-  // Active orders: Not deleted or cancelled (to show in archive)
-  const activeOrders = orders.filter(o => !o.isDeleted || o.isCancelled);
+  // Active orders: Not soft-deleted (includes cancelled orders so they appear in archive)
+  const activeOrders = orders.filter(o => !o.isDeleted);
 
   // Helper to calculate reserved materials for a specific order
   const getOrderMaterials = (order: Order) => {
@@ -124,12 +127,11 @@ export const ProductionView: React.FC = () => {
   // Auto-archiving and manual archiving logic helper
   const isOrderArchived = (order: Order): boolean => {
     if (order.isArchived) return true;
-    if (order.isCancelled) return true;
+    if (order.isCancelled || order.status === 'cancelled') return true;
     if (order.status !== 'completed' || !order.archivedAt) return false;
-    const archivedDate = new Date(order.archivedAt);
-    const diffTime = new Date().getTime() - archivedDate.getTime();
-    const diffDays = diffTime / (1000 * 60 * 60 * 24);
-    return diffDays > 30;
+    const archivedIso = toDateIsoPrefix(order.archivedAt);
+    if (!archivedIso) return false;
+    return addDaysLocal(archivedIso, 30) < getTodayLocalIso();
   };
 
   // Main Kanban Lists (Only non-archived, non-deleted orders)
@@ -217,6 +219,11 @@ export const ProductionView: React.FC = () => {
 
   // Restore order back to active Completed status
   const handleRestoreFromArchive = (orderId: string) => {
+    const target = orders.find(o => o.id === orderId);
+    if (target?.isCancelled || target?.status === 'cancelled') {
+      toast.warning("Ação Bloqueada", "Pedidos cancelados não podem ser restaurados para a produção.");
+      return;
+    }
     updateOrder(orderId, { archivedAt: new Date().toISOString(), isArchived: false });
     toast.success("Pedido Restaurado", "O pedido retornou para o fluxo ativo.");
   };
@@ -227,8 +234,21 @@ export const ProductionView: React.FC = () => {
     toast.success("Pedido Arquivado", "Pedido movido para o histórico de arquivados.");
   };
 
+  const archiveYears = React.useMemo(() => {
+    const currentYear = String(new Date().getFullYear());
+    const years = new Set<string>([currentYear, '2025', '2024']);
+    archivedOrdersList.forEach(o => {
+      const yr = toDateIsoPrefix(o.archivedAt).slice(0, 4);
+      if (/^\d{4}$/.test(yr)) years.add(yr);
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [archivedOrdersList]);
+
   // Filter archived orders based on rules
   const getFilteredArchivedOrders = () => {
+    const todayIso = getTodayLocalIso();
+    const currentMonth = todayIso.slice(0, 7);
+
     return archivedOrdersList.filter(o => {
       // 1. Search Query
       const matchesSearch = 
@@ -238,44 +258,30 @@ export const ProductionView: React.FC = () => {
       
       if (!matchesSearch) return false;
 
-      // 2. Date/Period Filtering
-      if (!o.archivedAt) return true;
-      const date = new Date(o.archivedAt);
-      const now = new Date();
+      // 2. Date/Period Filtering (timezone-safe ISO prefix)
+      const archivedIso = toDateIsoPrefix(o.archivedAt || o.date);
+      if (!archivedIso) return true;
 
       switch (archiveFilter) {
         case 'monthly': {
-          // Current month
-          return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+          return archivedIso.startsWith(currentMonth);
         }
         case 'quarterly': {
-          // Last 3 months
-          const diffMs = now.getTime() - date.getTime();
-          const diffDays = diffMs / (1000 * 60 * 60 * 24);
-          return diffDays <= 90;
+          return archivedIso >= addDaysLocal(todayIso, -90);
         }
         case 'semiannual': {
-          // Last 6 months
-          const diffMs = now.getTime() - date.getTime();
-          const diffDays = diffMs / (1000 * 60 * 60 * 24);
-          return diffDays <= 180;
+          return archivedIso >= addDaysLocal(todayIso, -180);
         }
         case 'annual': {
-          // Last 365 days
-          const diffMs = now.getTime() - date.getTime();
-          const diffDays = diffMs / (1000 * 60 * 60 * 24);
-          return diffDays <= 365;
+          return archivedIso >= addDaysLocal(todayIso, -365);
         }
         case 'year': {
-          // Specific Year
-          return date.getFullYear().toString() === selectedYear;
+          return archivedIso.startsWith(selectedYear);
         }
         case 'custom': {
           if (!customStart) return true;
-          const start = new Date(customStart);
-          const end = customEnd ? new Date(customEnd) : new Date();
-          end.setHours(23, 59, 59, 999);
-          return date >= start && date <= end;
+          const endIso = customEnd || todayIso;
+          return archivedIso >= customStart && archivedIso <= endIso;
         }
         default:
           return true;
@@ -312,10 +318,10 @@ export const ProductionView: React.FC = () => {
             : 'Pedidos concluídos ou arquivados manualmente, preservando o histórico de auditoria.'
         }
         actions={
-          <div className="flex items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/60">
+          <div className="w-full sm:w-auto flex items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/60">
             <button
               onClick={() => setActiveTab('kanban')}
-              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center min-h-[38px] px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'kanban' 
                   ? 'bg-slate-900 text-white shadow-xs' 
                   : 'text-slate-600 hover:text-slate-900'
@@ -326,7 +332,7 @@ export const ProductionView: React.FC = () => {
             </button>
             <button
               onClick={() => setActiveTab('archived')}
-              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              className={`flex-1 sm:flex-none justify-center min-h-[38px] px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'archived' 
                   ? 'bg-slate-900 text-white shadow-xs' 
                   : 'text-slate-600 hover:text-slate-900'
@@ -341,7 +347,7 @@ export const ProductionView: React.FC = () => {
 
       {/* KPI Cards Strip (Only for Kanban Tab) */}
       {activeTab === 'kanban' && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MotionReveal delay={0.04} className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <StatCard
             title="Ativos no Fluxo"
             value={activeCount}
@@ -368,7 +374,7 @@ export const ProductionView: React.FC = () => {
             subtitle="Finalizados recentemente"
             icon={<Check size={18} />}
           />
-        </div>
+        </MotionReveal>
       )}
 
       {/* Tabs Content */}
@@ -381,6 +387,42 @@ export const ProductionView: React.FC = () => {
             exit={{ opacity: 0, y: -15 }}
             className="space-y-6"
           >
+            {/* Mobile Quick Stage Filter Ribbon (< lg) */}
+            <div className="lg:hidden flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
+              <button
+                type="button"
+                onClick={() => setMobileStageFilter('all')}
+                className={`shrink-0 whitespace-nowrap min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                  mobileStageFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                Todas ({kanbanOrders.length})
+              </button>
+              {stages.map(s => {
+                const count = kanbanOrders.filter(o => o.status === s.status).length;
+                const active = mobileStageFilter === s.status;
+                return (
+                  <button
+                    key={s.status}
+                    type="button"
+                    onClick={() => setMobileStageFilter(s.status)}
+                    className={`shrink-0 whitespace-nowrap min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span>{s.label}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Vertical Kanban Board with 2 Columns per Row + @dnd-kit Drag & Drop */}
             <DndContext
               sensors={sensors}
@@ -390,9 +432,10 @@ export const ProductionView: React.FC = () => {
               onDragCancel={() => setActiveDragOrderId(null)}
             >
             <div className="pb-4">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
                 {stages.map(stage => {
                   const stageOrders = kanbanOrders.filter(o => o.status === stage.status);
+                  const hiddenOnMobile = mobileStageFilter !== 'all' && mobileStageFilter !== stage.status;
 
                   // Priority sorting weight: Urgente > Alta > Média > Baixa
                   const priorityWeight = {
@@ -411,7 +454,7 @@ export const ProductionView: React.FC = () => {
                     <DroppableStageColumn
                       key={stage.status}
                       status={stage.status}
-                      className={`rounded-2xl border ${stage.color} ${stage.bg} p-5 flex flex-col min-h-[300px] shadow-xs`}
+                      className={`${hiddenOnMobile ? 'hidden lg:flex' : 'flex'} rounded-2xl border ${stage.color} ${stage.bg} p-4 sm:p-5 flex-col min-h-[260px] sm:min-h-[300px] shadow-xs`}
                     >
                       {/* Column Header */}
                       <div className="flex justify-between items-center pb-3.5 border-b border-slate-150">
@@ -439,19 +482,20 @@ export const ProductionView: React.FC = () => {
                             <DraggableOrderCard key={order.id} orderId={order.id}>
                               {({ attributes, listeners }) => (
                             <div 
-                              className="bg-white border border-slate-150 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-slate-300 transition-all space-y-3 relative group"
+                              className="bg-white border border-slate-150 rounded-xl p-3.5 sm:p-4 shadow-sm erp-card-hover transition-all space-y-3 relative group"
                             >
                               {/* Order metadata & Priority dropdown */}
-                              <div className="flex justify-between items-center bg-slate-50/70 p-2.5 rounded-xl border border-slate-100">
+                              <div className="flex justify-between items-center gap-2 flex-wrap bg-slate-50/70 p-2 sm:p-2.5 rounded-xl border border-slate-100">
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     {...attributes}
                                     {...listeners}
-                                    className="p-1 text-slate-400 hover:text-amber-700 cursor-grab active:cursor-grabbing rounded"
+                                    className="w-8 h-8 flex items-center justify-center text-slate-400 hover:text-amber-700 cursor-grab active:cursor-grabbing rounded-lg touch-none"
                                     title="Arrastar pedido para outra etapa"
+                                    aria-label="Arrastar pedido"
                                   >
-                                    <GripVertical size={13} />
+                                    <GripVertical size={15} />
                                   </button>
                                   <span className="text-[11px] font-bold font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-150/60">
                                     #{order.orderNumber}
@@ -459,7 +503,7 @@ export const ProductionView: React.FC = () => {
                                 </div>
                                 
                                 <div className="flex items-center gap-1.5">
-                                  <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Prioridade:</span>
+                                  <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider hidden min-[380px]:inline">Prioridade:</span>
                                   <select
                                     value={order.priority || 'Média'}
                                     onChange={(e) => {
@@ -467,7 +511,7 @@ export const ProductionView: React.FC = () => {
                                       updateOrder(order.id, { priority: newPriority });
                                       toast.success("Prioridade Atualizada", `O pedido ${order.orderNumber} agora é prioridade ${newPriority}.`);
                                     }}
-                                    className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase font-mono border ${
+                                    className={`min-h-[30px] px-2.5 py-0.5 rounded-lg text-[10px] font-bold uppercase font-mono border ${
                                       order.priority === 'Urgente' ? 'bg-red-50 border-red-200 text-red-700 font-extrabold' :
                                       order.priority === 'Alta' ? 'bg-rose-50 border-rose-200 text-rose-700 font-bold' :
                                       order.priority === 'Baixa' ? 'bg-slate-100 border-slate-200 text-slate-600' :
@@ -483,11 +527,11 @@ export const ProductionView: React.FC = () => {
                               </div>
 
                               {/* Products List */}
-                              <div className="space-y-1.5 bg-slate-50/35 p-2 rounded-lg border border-slate-100/50">
+                              <div className="space-y-1.5 bg-slate-50/35 p-2.5 rounded-lg border border-slate-100/50">
                                 {order.items.map((item, idx) => (
-                                  <div key={idx} className="flex justify-between text-xs font-semibold text-slate-800">
-                                    <span className="truncate max-w-[220px]">{item.productName}</span>
-                                    <span className="text-slate-500 shrink-0">x{item.quantity}</span>
+                                  <div key={idx} className="flex justify-between items-center gap-2 text-xs font-semibold text-slate-800">
+                                    <span className="truncate flex-1 min-w-0">{item.productName}</span>
+                                    <span className="text-slate-500 shrink-0 font-mono">x{item.quantity}</span>
                                   </div>
                                 ))}
                               </div>
@@ -500,9 +544,9 @@ export const ProductionView: React.FC = () => {
                                   </span>
                                   <div className="grid grid-cols-1 gap-0.5 text-[10px]">
                                     {getOrderMaterials(order).map((mat, idx) => (
-                                      <div key={idx} className="flex justify-between text-slate-600 font-medium">
-                                        <span className="truncate max-w-[200px]">✓ {mat.name}</span>
-                                        <span className="font-mono text-amber-700 shrink-0">
+                                      <div key={idx} className="flex justify-between items-center gap-2 text-slate-600 font-medium">
+                                        <span className="truncate flex-1 min-w-0">✓ {mat.name}</span>
+                                        <span className="font-mono tabular-nums text-amber-700 shrink-0">
                                           {mat.quantity.toFixed(1)} {mat.unit}
                                         </span>
                                       </div>
@@ -519,8 +563,8 @@ export const ProductionView: React.FC = () => {
                                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                                   <p className="flex items-center gap-1 font-mono text-[10px]">
                                     <Calendar size={11} className="text-slate-400 shrink-0" />
-                                    <span className={new Date(order.dueDate) < new Date() && order.status !== 'completed' ? 'text-rose-600 font-bold' : 'text-slate-500'}>
-                                      Prazo: {order.dueDate ? new Date(order.dueDate).toLocaleDateString('pt-BR') : 'S/D'}
+                                    <span className={isDateOverdue(order.dueDate) && order.status !== 'completed' ? 'text-rose-600 font-bold' : 'text-slate-500'}>
+                                      Prazo: {formatDateBR(order.dueDate, 'S/D')}
                                     </span>
                                   </p>
                                   <p className="flex items-center gap-1">
@@ -571,7 +615,7 @@ export const ProductionView: React.FC = () => {
                                         setEditingOrderId(order.id);
                                         setArtisanName(order.responsible || '');
                                       }}
-                                      className="w-full text-center py-1.5 border border-amber-200 bg-amber-50/20 hover:bg-amber-50 text-amber-850 rounded-lg text-[10px] font-bold cursor-pointer transition-colors mb-2"
+                                      className="w-full min-h-[36px] text-center py-1.5 border border-amber-200 bg-amber-50/20 hover:bg-amber-50 text-amber-850 rounded-xl text-[10.5px] font-bold cursor-pointer transition-colors mb-2"
                                     >
                                       {order.responsible ? `Artesão: ${order.responsible} (Alterar)` : 'Definir Artesão Responsável'}
                                     </button>
@@ -581,31 +625,31 @@ export const ProductionView: React.FC = () => {
                                 {getNextStage(order.status) ? (
                                   <button
                                     onClick={() => handleNextStage(order)}
-                                    className="w-full py-2 bg-slate-900 hover:bg-slate-850 text-white font-bold text-[10px] rounded-lg flex items-center justify-center gap-1 transition-all cursor-pointer active:scale-95 shadow-xs"
+                                    className="w-full min-h-[38px] py-2 bg-slate-900 hover:bg-slate-850 text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-xs"
                                   >
                                     <span>Avançar Etapa</span>
-                                    <ArrowRight size={11} />
+                                    <ArrowRight size={12} />
                                   </button>
                                 ) : (
                                   <div className="flex flex-col gap-1.5">
-                                    <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1 justify-center py-1.5 bg-emerald-50 border border-emerald-100 rounded-lg">
-                                      <CheckCircle2 size={12} /> Concluído
+                                    <span className="text-[10.5px] font-bold text-emerald-700 flex items-center gap-1 justify-center py-2 bg-emerald-50 border border-emerald-100 rounded-xl">
+                                      <CheckCircle2 size={13} /> Concluído
                                     </span>
                                     
                                     {/* Manual Archive Button for Completed Orders */}
                                     <button
                                       onClick={() => handleManualArchive(order.id)}
-                                      className="w-full py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-[10px] rounded-lg flex items-center justify-center gap-1 transition-all cursor-pointer shadow-xs active:scale-95"
+                                      className="w-full min-h-[38px] py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-[11px] rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
                                       title="Arquivar pedido concluído manualmente"
                                     >
-                                      <Archive size={11} />
+                                      <Archive size={12} />
                                       <span>Arquivar Pedido</span>
                                     </button>
 
                                     {/* Simulation shortcut to archive automatically */}
                                     <button
                                       onClick={() => handleSimulateArchive(order.id)}
-                                      className="text-[9px] font-mono text-slate-400 hover:text-amber-600 underline cursor-pointer text-center mt-1"
+                                      className="text-[10px] font-mono text-slate-400 hover:text-amber-600 underline cursor-pointer text-center py-1"
                                       title="Simular passagem de 30 dias para forçar arquivamento automático"
                                     >
                                       Simular +30 dias (Arquivar)
@@ -618,19 +662,19 @@ export const ProductionView: React.FC = () => {
                               <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100/75">
                                 <button
                                   onClick={() => handleManualArchive(order.id)}
-                                  className="py-1.5 px-2 bg-slate-50 hover:bg-slate-100 text-slate-650 rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center justify-center gap-1 border border-slate-150"
+                                  className="min-h-[36px] py-1.5 px-2 bg-slate-50 hover:bg-slate-100 text-slate-650 rounded-xl text-[10.5px] font-bold cursor-pointer transition-colors flex items-center justify-center gap-1.5 border border-slate-150"
                                   title="Arquivar pedido preservando histórico"
                                 >
-                                  <Archive size={11} />
+                                  <Archive size={12} />
                                   <span>Arquivar</span>
                                 </button>
 
                                 <button
                                   onClick={() => setCancelConfirmId(order.id)}
-                                  className="py-1.5 px-2 bg-rose-550 hover:bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center justify-center gap-1 border border-rose-600/10 shadow-2xs"
+                                  className="min-h-[36px] py-1.5 px-2 bg-rose-550 hover:bg-rose-600 text-white rounded-xl text-[10.5px] font-bold cursor-pointer transition-colors flex items-center justify-center gap-1.5 border border-rose-600/10 shadow-2xs"
                                   title="Cancelar pedido com estorno de estoque e financeiro"
                                 >
-                                  <AlertTriangle size={11} />
+                                  <AlertTriangle size={12} />
                                   <span>Cancelar</span>
                                 </button>
                               </div>
@@ -696,7 +740,7 @@ export const ProductionView: React.FC = () => {
                 </div>
 
                 {/* Period Select */}
-                <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto no-scrollbar pb-1">
                   {(['monthly', 'quarterly', 'semiannual', 'annual', 'year', 'custom'] as const).map(f => {
                     const labels = {
                       monthly: 'Mensal',
@@ -710,10 +754,10 @@ export const ProductionView: React.FC = () => {
                       <button
                         key={f}
                         onClick={() => { setArchiveFilter(f); setArchivePage(1); }}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                        className={`shrink-0 whitespace-nowrap min-h-[36px] px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                           archiveFilter === f
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-250'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                         }`}
                       >
                         {labels[f]}
@@ -732,7 +776,7 @@ export const ProductionView: React.FC = () => {
                     onChange={(e) => setSelectedYear(e.target.value)}
                     className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 bg-slate-50 font-bold"
                   >
-                    {['2026', '2025', '2024'].map(yr => (
+                    {archiveYears.map(yr => (
                       <option key={yr} value={yr}>{yr}</option>
                     ))}
                   </select>
@@ -807,25 +851,27 @@ export const ProductionView: React.FC = () => {
                         ))}
                       </div>
 
-                      <div className="text-[10px] text-slate-450 space-x-4">
+                      <div className="text-[10px] text-slate-450 flex flex-wrap gap-x-3 gap-y-1">
                         <span>Responsável: <strong>{order.responsible || 'Não atribuído'}</strong></span>
-                        <span>•</span>
-                        <span>Prazo original: <strong>{order.dueDate ? new Date(order.dueDate).toLocaleDateString('pt-BR') : 'Sem data'}</strong></span>
-                        <span>•</span>
-                        <span>Arquivado em: <strong>{order.archivedAt ? new Date(order.archivedAt).toLocaleDateString('pt-BR') : 'Sem data'}</strong></span>
+                        <span className="hidden sm:inline">•</span>
+                        <span>Prazo original: <strong>{formatDateBR(order.dueDate, 'Sem data')}</strong></span>
+                        <span className="hidden sm:inline">•</span>
+                        <span>Arquivado em: <strong>{formatDateBR(order.archivedAt, 'Sem data')}</strong></span>
                       </div>
                     </div>
 
                     {/* Restoration shortcut */}
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleRestoreFromArchive(order.id)}
-                        className="px-3 py-1.5 border border-slate-200 hover:bg-slate-100 rounded-lg text-xs font-bold text-slate-600 cursor-pointer flex items-center gap-1.5 transition-colors"
-                      >
-                        <RotateCcw size={12} />
-                        Restaurar Ativo
-                      </button>
-                    </div>
+                    {!(order.isCancelled || order.status === 'cancelled') && (
+                      <div className="flex items-center gap-2 w-full md:w-auto">
+                        <button
+                          onClick={() => handleRestoreFromArchive(order.id)}
+                          className="w-full md:w-auto min-h-[38px] px-3.5 py-2 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-600 cursor-pointer flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <RotateCcw size={13} />
+                          Restaurar Ativo
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
 

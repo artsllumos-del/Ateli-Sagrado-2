@@ -1,7 +1,29 @@
+import crypto from 'crypto';
 import { getDb, saveDb, writeAuditLog } from '../../../../../lib/server/erp-backend';
 
+function verifyWebhookSecret(request: Request): boolean {
+  const configuredSecret = process.env.GATEWAY_WEBHOOK_SECRET;
+  if (!configuredSecret) {
+    // Allow local sandbox webhooks if no external webhook secret is configured
+    return true;
+  }
+  const provided =
+    request.headers.get('x-webhook-secret') ||
+    request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ||
+    '';
+  if (!provided) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(configuredSecret);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export async function POST(request: Request) {
-  const { event, chargeId, status, paidAmount, paymentDate, method } = await request.json().catch(() => ({}));
+  if (!verifyWebhookSecret(request)) {
+    return Response.json({ error: 'Não autorizado', message: 'Assinatura de webhook inválida.' }, { status: 401 });
+  }
+
+  const { event, chargeId, status, paidAmount, paymentDate, method, tenantId: payloadTenantId } =
+    await request.json().catch(() => ({}));
   if (!chargeId || !event) {
     return Response.json({ error: 'Bad Request', message: 'Payload de webhook incompleto.' }, { status: 400 });
   }
@@ -13,6 +35,10 @@ export async function POST(request: Request) {
   }
 
   const charge = db.paymentCharges[chargeIdx];
+  if (payloadTenantId && charge.tenantId && payloadTenantId !== charge.tenantId) {
+    return Response.json({ error: 'Isolamento Multi-Tenant: cobrança pertence a outra organização.' }, { status: 403 });
+  }
+
   if (charge.webhookReceivedAt && charge.status === 'paid' && event === 'payment.confirmed') {
     return Response.json({ status: 'already_processed', message: 'Evento já processado anteriormente (Idempotência garantida).' });
   }
@@ -24,7 +50,9 @@ export async function POST(request: Request) {
     charge.paidAt = paymentDate || new Date().toISOString();
 
     if (charge.receivableId) {
-      const recIdx = db.receivables.findIndex((r) => r.id === charge.receivableId);
+      const recIdx = db.receivables.findIndex(
+        (r) => r.id === charge.receivableId && (!r.tenantId || r.tenantId === charge.tenantId)
+      );
       if (recIdx !== -1) {
         const rec = db.receivables[recIdx];
         rec.receivedAmount = charge.amount;
@@ -52,10 +80,22 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     });
 
-    writeAuditLog(db, 'Webhook Gateway', 'Pagamento Confirmado', `Cobrança ${charge.id} de R$ ${charge.amount} liquidada com sucesso via webhook`);
+    writeAuditLog(
+      db,
+      'Webhook Gateway',
+      'Pagamento Confirmado',
+      `Cobrança ${charge.id} de R$ ${charge.amount} liquidada com sucesso via webhook`,
+      charge.tenantId
+    );
   } else if (event === 'payment.failed' || status === 'failed') {
     charge.status = 'failed';
-    writeAuditLog(db, 'Webhook Gateway', 'Pagamento Falhou', `Falha no pagamento da cobrança ${charge.id}`);
+    writeAuditLog(
+      db,
+      'Webhook Gateway',
+      'Pagamento Falhou',
+      `Falha no pagamento da cobrança ${charge.id}`,
+      charge.tenantId
+    );
   }
 
   saveDb(db);

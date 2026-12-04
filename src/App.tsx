@@ -17,10 +17,8 @@ import { ProductionView } from './components/ProductionView';
 import { FinancialView } from './components/FinancialView';
 import { SettingsView } from './components/SettingsView';
 import { PurchasesView } from './components/PurchasesView';
-import { SubscriptionBillingView } from './components/subscription/SubscriptionBillingView';
-import { AccountSecurityView } from './components/account/AccountSecurityView';
-import { UserProfileView } from './components/account/UserProfileView';
-import { motion, AnimatePresence } from 'motion/react';
+import { StudioAdminView } from './components/StudioAdminView';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { ToastContainer, toast } from './components/Toast';
 
 import { useAuth } from './hooks/useAuth';
@@ -33,15 +31,17 @@ export const AppContent: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [viewParams, setViewParams] = useState<Record<string, any>>({});
 
-  // Routing for unauthenticated state:
-  // If user explicitly asks for landing (?page=landing, #landing, or /landing), show presentation.
-  // Otherwise, default directly to 'auth' so loading straight from index.html or root goes to the ERP portal!
-  const wantsLanding = typeof window !== 'undefined' && (
-    new URLSearchParams(window.location.search).get('page') === 'landing' ||
-    window.location.hash === '#landing' ||
-    window.location.pathname === '/landing'
+  // Public Landing Page URL detection (?page=landing, #landing, /landing)
+  const initialWantsLanding =
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('page') === 'landing' ||
+      window.location.hash === '#landing' ||
+      window.location.pathname === '/landing');
+
+  const [publicLandingActive, setPublicLandingActive] = useState<boolean>(initialWantsLanding);
+  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'auth'>(
+    initialWantsLanding ? 'landing' : 'auth'
   );
-  const [unauthScreen, setUnauthScreen] = useState<'landing' | 'auth'>(wantsLanding ? 'landing' : 'auth');
   const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
 
   const user = authUser || dbUser;
@@ -49,8 +49,48 @@ export const AppContent: React.FC = () => {
   const isFirstSetup = settings?.firstSetup;
   const activeView = isFirstSetup ? 'settings' : currentView;
 
-  // Enforce subscription tracking and automatic redirection to 'pricing' when expired
-  useSubscription(setCurrentView, activeView);
+  // Handle Navigation with optional filter parameters and consolidated Settings sub-tab redirects
+  const handleNavigate = (view: string, params?: Record<string, any>) => {
+    if (view === 'subscription') {
+      setViewParams((prev) => ({
+        ...prev,
+        settings: { ...(prev.settings || {}), ...(params || {}), tab: 'subscription' },
+      }));
+      setCurrentView('settings');
+      return;
+    }
+
+    if (view === 'profile') {
+      setViewParams((prev) => ({
+        ...prev,
+        settings: { ...(prev.settings || {}), ...(params || {}), tab: 'profile' },
+      }));
+      setCurrentView('settings');
+      return;
+    }
+
+    if (view === 'account_security') {
+      setViewParams((prev) => ({
+        ...prev,
+        settings: { ...(prev.settings || {}), ...(params || {}), tab: 'security' },
+      }));
+      setCurrentView('settings');
+      return;
+    }
+
+    if (params) {
+      setViewParams((prev) => ({ ...prev, [view]: params }));
+    }
+    setCurrentView(view);
+  };
+
+  // Track effective subscription view so expiry redirects straight to Settings -> Assinatura without looping
+  const effectiveSubscriptionView =
+    activeView === 'settings' && viewParams.settings?.tab === 'subscription'
+      ? 'subscription'
+      : activeView;
+
+  useSubscription(handleNavigate, effectiveSubscriptionView);
 
   // Show loading indicator during initial authentication check
   if (authLoading) {
@@ -64,8 +104,32 @@ export const AppContent: React.FC = () => {
     );
   }
 
-  // If user is not authenticated: show Landing Page as the presentation & lead acquisition front door,
-  // or ModernAuthView if they chose to log in or register.
+  // Public institutional Landing Page remains accessible exclusively via its public URL
+  if (user && publicLandingActive) {
+    return (
+      <>
+        <LandingPageView
+          onLogin={() => setPublicLandingActive(false)}
+          onRegister={() => setPublicLandingActive(false)}
+          onOpenApp={() => {
+            setPublicLandingActive(false);
+            setCurrentView('dashboard');
+            if (typeof window !== 'undefined') {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('page');
+              url.hash = '';
+              if (url.pathname === '/landing') url.pathname = '/';
+              window.history.replaceState({}, '', url.toString());
+            }
+          }}
+          isAuthenticated={true}
+          userName={user?.name}
+        />
+        <ToastContainer />
+      </>
+    );
+  }
+
   if (!user) {
     if (unauthScreen === 'landing') {
       return (
@@ -75,7 +139,7 @@ export const AppContent: React.FC = () => {
               setAuthInitialMode('login');
               setUnauthScreen('auth');
             }}
-            onRegister={(planId) => {
+            onRegister={() => {
               setAuthInitialMode('register');
               setUnauthScreen('auth');
             }}
@@ -101,37 +165,29 @@ export const AppContent: React.FC = () => {
     );
   }
 
-  // Handle Navigation with optional filter parameters (Drill-down support)
-  const handleNavigate = (view: string, params?: Record<string, any>) => {
-    if (params) {
-      setViewParams(prev => ({ ...prev, [view]: params }));
-    }
-    setCurrentView(view);
-  };
-
   // Handle Quick Action Trigger with direct navigation
   const handleQuickAction = (actionType: 'order' | 'client' | 'product' | 'quote') => {
     switch (actionType) {
       case 'order':
-        setCurrentView('orders');
-        toast.info("Ações Rápidas", "Redirecionado para Pedidos. Clique em 'Novo Pedido' para iniciar.");
+        handleNavigate('orders');
+        toast.info('Ações Rápidas', "Redirecionado para Pedidos. Clique em 'Novo Pedido' para iniciar.");
         break;
       case 'client':
-        setCurrentView('clients');
-        toast.info("Ações Rápidas", "Redirecionado para Clientes. Clique em 'Novo Cliente' para registrar.");
+        handleNavigate('clients');
+        toast.info('Ações Rápidas', "Redirecionado para Clientes. Clique em 'Novo Cliente' para registrar.");
         break;
       case 'product':
         handleNavigate('products', { screen: 'create' });
-        toast.info("Ações Rápidas", "Redirecionado para Cadastro de Novo Produto.");
+        toast.info('Ações Rápidas', 'Redirecionado para Cadastro de Novo Produto.');
         break;
       case 'quote':
-        setCurrentView('quotes');
-        toast.info("Ações Rápidas", "Redirecionado para Orçamentos. Clique em 'Novo Orçamento' para simular.");
+        handleNavigate('quotes');
+        toast.info('Ações Rápidas', "Redirecionado para Orçamentos. Clique em 'Novo Orçamento' para simular.");
         break;
     }
   };
 
-  // Render correct view based on navigation menu item selection (Acesso Integral e Ilimitado)
+  // Render active ERP view
   const renderMainContent = () => {
     switch (activeView) {
       case 'dashboard':
@@ -154,23 +210,15 @@ export const AppContent: React.FC = () => {
         return <ProductionView />;
       case 'financial':
         return <FinancialView initialFilter={viewParams.financial} />;
-      case 'subscription':
-        return <SubscriptionBillingView onNavigate={handleNavigate} />;
-      case 'profile':
-      case 'account_security':
-        return <UserProfileView />;
       case 'settings':
-        return <SettingsView onViewChange={handleNavigate} />;
-      case 'landing':
         return (
-          <LandingPageView
-            onLogin={() => {}}
-            onRegister={() => {}}
-            onOpenApp={() => setCurrentView('dashboard')}
-            isAuthenticated={true}
-            userName={user?.name}
+          <SettingsView
+            onViewChange={handleNavigate}
+            initialTab={viewParams.settings?.tab}
           />
         );
+      case 'studio-admin':
+        return <StudioAdminView onNavigate={handleNavigate} />;
       default:
         return <DashboardView onViewChange={handleNavigate} onQuickAction={handleQuickAction} />;
     }
@@ -179,7 +227,7 @@ export const AppContent: React.FC = () => {
   return (
     <AppShell
       currentView={activeView}
-      onViewChange={setCurrentView}
+      onViewChange={handleNavigate}
       onQuickAction={handleQuickAction}
       sidebarOpen={sidebarOpen}
       onSidebarToggle={() => setSidebarOpen(!sidebarOpen)}
@@ -189,10 +237,10 @@ export const AppContent: React.FC = () => {
       <AnimatePresence mode="wait">
         <motion.div
           key={activeView}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15, ease: "easeInOut" }}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         >
           {renderMainContent()}
         </motion.div>
@@ -202,11 +250,13 @@ export const AppContent: React.FC = () => {
 };
 
 export default function App({ children }: { children?: React.ReactNode }) {
- return (
- <AuthProvider>
-  <DbProvider>
-   {children || <AppContent />}
-  </DbProvider>
- </AuthProvider>
- );
+  return (
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
+        <DbProvider>
+          {children || <AppContent />}
+        </DbProvider>
+      </AuthProvider>
+    </MotionConfig>
+  );
 }

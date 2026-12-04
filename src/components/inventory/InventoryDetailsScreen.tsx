@@ -10,6 +10,7 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tool
 import { Button, Badge } from '../ui';
 import { toast } from '../Toast';
 import { calculateComponentCostWithLoss } from '../../utils/units';
+import { toDateIsoPrefix, getTodayLocalIso, addDaysLocal, formatDateBR } from '../../utils/date';
 
 export interface InventoryDetailsScreenProps {
   item: InventoryItem;
@@ -54,21 +55,19 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
 
   // Filter movements by period
   const safeMovements = Array.isArray(movements) ? movements : [];
+  const todayIso = getTodayLocalIso();
   const filteredMovements = safeMovements.filter((m) => {
     if (periodFilter === 'all') return true;
-    const moveDate = new Date(m.date);
-    const now = new Date();
+    const moveIso = toDateIsoPrefix(m.date);
+    if (!moveIso) return false;
     if (periodFilter === 'week') {
-      const diff = (now.getTime() - moveDate.getTime()) / (1000 * 60 * 60 * 24);
-      return diff <= 7;
+      return moveIso >= addDaysLocal(todayIso, -7);
     }
     if (periodFilter === 'month') {
-      const diff = (now.getTime() - moveDate.getTime()) / (1000 * 60 * 60 * 24);
-      return diff <= 30;
+      return moveIso >= addDaysLocal(todayIso, -30);
     }
     if (periodFilter === 'year') {
-      const diff = (now.getTime() - moveDate.getTime()) / (1000 * 60 * 60 * 24);
-      return diff <= 365;
+      return moveIso >= addDaysLocal(todayIso, -365);
     }
     return true;
   });
@@ -99,7 +98,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
   return (
     <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
       {/* Header com Navegação e Ações Rápidas */}
-      <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+      <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start gap-4">
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center shadow-2xs">
@@ -125,7 +124,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                 Voltar ao Almoxarifado
               </button>
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tracking-tight">
                   {item.name}
                 </h2>
                 <Badge variant="neutral" size="sm">
@@ -239,7 +238,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
       </div>
 
       {/* Navegação por Abas com Estilo Sem Pílulas */}
-      <div className="bg-white border border-slate-200/80 rounded-3xl shadow-xs overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
         <div className="flex border-b border-slate-150 bg-slate-50/50 px-6 gap-2 text-xs font-bold overflow-x-auto no-scrollbar">
           <button
             onClick={() => setDetailsTab('summary')}
@@ -294,7 +293,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
               {/* Grid 3 Unidades Independentes */}
               <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-4">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-2">
+                  <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-2">
                     <Layers size={16} className="text-amber-600" />
                     Três Unidades de Medida Independentes & Fator de Conversão
                   </h4>
@@ -377,7 +376,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
               {/* Informações de Aquisição & Fornecedor */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-3 text-xs">
-                  <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center justify-between">
+                  <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center justify-between">
                     <span>Parâmetros de Compra & Fornecedor</span>
                     <ShoppingBag size={16} className="text-amber-600" />
                   </h4>
@@ -423,7 +422,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                 </div>
 
                 <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-3 text-xs">
-                  <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center justify-between">
+                  <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center justify-between">
                     <span>Identificação e Observações</span>
                     <ShieldCheck size={16} className="text-amber-600" />
                   </h4>
@@ -464,7 +463,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                 {/* Orçamentos que estão Reservando */}
                 <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-2">
                       <Clock size={16} className="text-amber-600" />
                       Orçamentos em Aberto (Reservas Ativas)
                     </h4>
@@ -502,7 +501,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                 {/* Pedidos de Venda que Consumiram */}
                 <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-4">
                   <div className="flex items-center justify-between">
-                    <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-2">
+                    <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-2">
                       <Activity size={16} className="text-emerald-600" />
                       Pedidos de Venda (Consumo Efetivo)
                     </h4>
@@ -540,7 +539,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
 
               {/* Produtos do Catálogo que Usam na Ficha Técnica (BOM) */}
               <div className="bg-slate-50 border border-slate-200/70 p-5 rounded-2xl space-y-3">
-                <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center gap-2">
+                <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center gap-2">
                   <Layers size={16} className="text-amber-600" />
                   Receitas de Produtos (BOM) que Consomem este Insumo
                 </h4>
@@ -605,7 +604,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
               </div>
 
               <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100 text-xs">
-                <div className="flex justify-between items-center px-4 py-2.5 bg-slate-100/70 font-bold text-slate-500 uppercase text-[10px] tracking-wider">
+                <div className="hidden sm:flex justify-between items-center px-4 py-2.5 bg-slate-100/70 font-bold text-slate-500 uppercase text-[10px] tracking-wider">
                   <span className="w-1/4">Data & Operação</span>
                   <span className="w-1/3">Motivo / Origem</span>
                   <span className="w-1/6 text-right">Quantidade</span>
@@ -613,38 +612,61 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                 </div>
 
                 {filteredMovements.map((m, idx) => (
-                  <div key={m.id || idx} className="flex justify-between items-center px-4 py-3 text-slate-800 font-medium hover:bg-slate-50 transition-colors">
-                    <div className="w-1/4">
-                      <span className="font-bold text-slate-900 block capitalize">{m.type}</span>
-                      <span className="text-[10px] text-slate-400 font-mono">
-                        {new Date(m.date).toLocaleString('pt-BR')}
-                      </span>
-                    </div>
-                    <div className="w-1/3 pr-2">
-                      <span className="text-slate-700 block truncate">{m.reason || 'Movimentação operacional'}</span>
-                      <span className="text-[10px] text-slate-400 block font-mono">
-                        Por: {m.user || 'Sistema'}
-                      </span>
-                    </div>
-                    <div className="w-1/6 text-right">
-                      <span className={`font-mono font-bold ${m.type === 'saida' || m.type === 'perda' ? 'text-rose-600' : 'text-emerald-700'}`}>
-                        {m.type === 'saida' || m.type === 'perda' ? '-' : '+'}{m.amount} {item.unit}
-                      </span>
-                      {m.unitValue ? (
-                        <span className="text-[10px] text-slate-400 font-mono block">
-                          R$ {m.unitValue.toFixed(4)}
+                  <React.Fragment key={m.id || idx}>
+                    {/* Mobile Movement Card (< sm) */}
+                    <div className="sm:hidden p-3.5 space-y-2 bg-white">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 capitalize block">{m.type}</span>
+                          <span className="text-[10.5px] text-slate-400 font-mono">
+                            {new Date(m.date).toLocaleString('pt-BR')}
+                          </span>
+                        </div>
+                        <span className={`font-mono tabular-nums font-bold shrink-0 ${m.type === 'saida' || m.type === 'perda' ? 'text-rose-600' : 'text-emerald-700'}`}>
+                          {m.type === 'saida' || m.type === 'perda' ? '-' : '+'}{m.amount} {item.unit}
                         </span>
-                      ) : null}
+                      </div>
+                      <p className="text-slate-600 text-[11px]">{m.reason || 'Movimentação operacional'}</p>
+                      <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-500 pt-1.5 border-t border-slate-100">
+                        <span>Por: {m.user || 'Sistema'}</span>
+                        <span>Saldo: <strong className="text-slate-900">{m.balanceAfter ?? physicalStock} {item.unit}</strong></span>
+                      </div>
                     </div>
-                    <div className="w-1/4 text-right">
-                      <span className="font-mono font-bold text-slate-900 block">
-                        {m.balanceAfter ?? physicalStock} {item.unit}
-                      </span>
-                      <span className="text-[10px] text-slate-400 block font-mono">
-                        Antes: {m.balanceBefore ?? physicalStock} {item.unit}
-                      </span>
+
+                    {/* Desktop Row (>= sm) */}
+                    <div className="hidden sm:flex justify-between items-center px-4 py-3 text-slate-800 font-medium hover:bg-slate-50 transition-colors">
+                      <div className="w-1/4">
+                        <span className="font-bold text-slate-900 block capitalize">{m.type}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {new Date(m.date).toLocaleString('pt-BR')}
+                        </span>
+                      </div>
+                      <div className="w-1/3 pr-2">
+                        <span className="text-slate-700 block truncate">{m.reason || 'Movimentação operacional'}</span>
+                        <span className="text-[10px] text-slate-400 block font-mono">
+                          Por: {m.user || 'Sistema'}
+                        </span>
+                      </div>
+                      <div className="w-1/6 text-right">
+                        <span className={`font-mono font-bold ${m.type === 'saida' || m.type === 'perda' ? 'text-rose-600' : 'text-emerald-700'}`}>
+                          {m.type === 'saida' || m.type === 'perda' ? '-' : '+'}{m.amount} {item.unit}
+                        </span>
+                        {m.unitValue ? (
+                          <span className="text-[10px] text-slate-400 font-mono block">
+                            R$ {m.unitValue.toFixed(4)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="w-1/4 text-right">
+                        <span className="font-mono font-bold text-slate-900 block">
+                          {m.balanceAfter ?? physicalStock} {item.unit}
+                        </span>
+                        <span className="text-[10px] text-slate-400 block font-mono">
+                          Antes: {m.balanceBefore ?? physicalStock} {item.unit}
+                        </span>
+                      </div>
                     </div>
-                  </div>
+                  </React.Fragment>
                 ))}
 
                 {filteredMovements.length === 0 && (
@@ -660,7 +682,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
           {detailsTab === 'charts' && (
             <div className="space-y-6">
               <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200/70">
-                <h4 className="font-serif font-bold text-sm text-slate-900 mb-4 flex items-center gap-2">
+                <h4 className="font-bold tracking-tight text-sm text-slate-900 mb-4 flex items-center gap-2">
                   <BarChart2 size={16} className="text-amber-600" />
                   Evolução do Saldo Físico em Estoque
                 </h4>
@@ -668,7 +690,7 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
                       data={safeMovements.map((m) => ({
-                        date: new Date(m.date).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }),
+                        date: formatDateBR(m.date, '--/--').slice(0, 5),
                         saldo: m.balanceAfter ?? physicalStock,
                       }))}
                     >
@@ -689,17 +711,19 @@ export const InventoryDetailsScreen: React.FC<InventoryDetailsScreenProps> = ({
       {/* MODAL DE CONFERÊNCIA FÍSICA DE LOTE */}
       {showConferenceModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-scale-in">
+          <div className="bg-white rounded-2xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-slate-100 space-y-5 animate-scale-in">
             <div className="flex items-center justify-between border-b border-slate-150 pb-3">
               <div className="flex items-center gap-2">
                 <Scale className="text-indigo-600" size={20} />
-                <h3 className="font-serif font-bold text-lg text-slate-900">
+                <h3 className="font-bold tracking-tight text-lg text-slate-900">
                   Conferência Física de Insumo
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setShowConferenceModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold cursor-pointer"
+                aria-label="Fechar modal"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 text-sm font-bold cursor-pointer"
               >
                 ✕
               </button>

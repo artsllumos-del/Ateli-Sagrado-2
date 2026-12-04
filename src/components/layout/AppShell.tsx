@@ -1,13 +1,12 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Sidebar } from '../Sidebar';
 import { Header } from '../Header';
 import { MobileBottomNav } from '../MobileBottomNav';
 import { ToastContainer } from '../Toast';
-import { Home } from 'lucide-react';
 
 export interface AppShellProps {
   currentView: string;
-  onViewChange: (view: string) => void;
+  onViewChange: (view: string, params?: Record<string, any>) => void;
   onQuickAction?: (actionType: 'order' | 'client' | 'product' | 'quote') => void;
   sidebarOpen: boolean;
   onSidebarToggle: () => void;
@@ -26,11 +25,16 @@ export const AppShell: React.FC<AppShellProps> = ({
   isFirstSetup = false,
   children,
 }) => {
-  // Global spotlight mouse tracking for flashlight cards across the ERP
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+
+  // Global spotlight mouse tracking for flashlight cards on pointer devices
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      return;
+    }
     const handleMouseMove = (e: MouseEvent) => {
       const cards = document.querySelectorAll<HTMLElement>('.flashlight-card');
-      cards.forEach(card => {
+      cards.forEach((card) => {
         const rect = card.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
@@ -38,22 +42,37 @@ export const AppShell: React.FC<AppShellProps> = ({
         card.style.setProperty('--mouse-y', `${y}px`);
       });
     };
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     return () => window.removeEventListener('mousemove', handleMouseMove);
   }, []);
 
   return (
-    <div className="min-h-screen bg-bg-app text-ink-900 flex">
+    <div className="min-h-screen bg-bg-app bg-mesh-atelier text-ink-900 flex relative overflow-x-clip">
+      {/* Ambient Slow-Drifting Atmospheric Glows */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden z-0 print:hidden"
+      >
+        <div className="absolute -top-32 -left-24 w-96 h-96 rounded-full bg-amber-400/[0.065] blur-3xl animate-ambient-drift" />
+        <div className="absolute top-1/3 -right-32 w-[420px] h-[420px] rounded-full bg-terracotta-400/[0.045] blur-3xl animate-ambient-drift-reverse" />
+      </div>
+
       {/* Sidebar Navigation */}
       <Sidebar
         currentView={currentView}
         onViewChange={onViewChange}
         isOpen={sidebarOpen}
         onClose={onSidebarClose}
+        isPinned={sidebarPinned}
+        onTogglePin={() => setSidebarPinned((prev) => !prev)}
       />
 
       {/* Main Viewport Container */}
-      <div className="flex-1 flex flex-col lg:pl-20 min-h-screen min-w-0 print:pl-0">
+      <div
+        className={`flex-1 flex flex-col min-h-screen min-w-0 relative z-10 transition-[padding] duration-200 print:pl-0 ${
+          sidebarPinned ? 'lg:pl-64' : 'lg:pl-20'
+        }`}
+      >
         {/* Topbar / Header */}
         <Header
           onMenuToggle={onSidebarToggle}
@@ -75,20 +94,6 @@ export const AppShell: React.FC<AppShellProps> = ({
           onViewChange={onViewChange}
           onQuickAction={onQuickAction}
         />
-      )}
-
-      {/* Universal Floating Home Button */}
-      {currentView !== 'dashboard' && (
-        <button
-          type="button"
-          onClick={() => onViewChange('dashboard')}
-          title="Ir para o Início / Dashboard"
-          aria-label="Ir para o Início"
-          className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-40 px-3.5 py-2.5 bg-slate-900 text-white rounded-2xl shadow-xl border border-amber-500/40 hover:bg-slate-800 active:scale-95 transition-all duration-180 cursor-pointer flex items-center gap-2 group print:hidden hover:shadow-2xl"
-        >
-          <Home size={17} className="text-amber-400 group-hover:scale-110 transition-transform duration-180" />
-          <span className="text-xs font-bold tracking-tight">Início</span>
-        </button>
       )}
 
       {/* Unified Toasts */}

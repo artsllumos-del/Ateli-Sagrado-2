@@ -23,7 +23,7 @@
       "username": "admin",
       "name": "Administrador Titular",
       "email": "admin@atelie.com",
-      "password": "e916cc314109c3e8db01b3bfb0bb6b92646aab4b5fabd29b13c0db2dd697a859",
+      "password": "scrypt:ec8dff9a48919f26ccedbbe81693647c:4bfa4b399f6108312fcc969d4e33ff3dbf26e47ae027e3249d7833a58c31e387b248eb1b33c7f4950abeb44a8eceb4c65dbe63c5105357fe7babb61f4976df71",
       "role": "ADMIN",
       "tenantId": "tenant_atelie_sagrado",
       "photo": "",

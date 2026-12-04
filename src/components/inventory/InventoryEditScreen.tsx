@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { InventoryItem } from '../../types/erp';
 import { 
   ArrowLeft, Edit3, Check, DollarSign, Package, AlertTriangle, 
-  Layers, Tag, ShieldCheck, ShoppingBag, ExternalLink, Sparkles, Image as ImageIcon
+  Layers, Tag, ShieldCheck, ShoppingBag, ExternalLink, Sparkles, Image as ImageIcon, Upload
 } from 'lucide-react';
 import { Button } from '../ui';
 import { toast } from '../Toast';
@@ -90,6 +90,30 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
     return calculateComponentCostWithLoss(30, unitCostToApply, 2);
   }, [unitCostToApply]);
 
+  const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 480;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(16, Math.round(img.width * scale));
+        canvas.height = Math.max(16, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const mime = file.type === 'image/png' ? 'image/png' : 'image/webp';
+          setImageUrl(canvas.toDataURL(mime, 0.88));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -151,7 +175,7 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
   return (
     <div className="space-y-6 pb-12 font-sans select-none animate-slide-in-up">
       {/* Header com Navegação */}
-      <div className="bg-white border border-slate-200/80 p-5 rounded-3xl shadow-xs">
+      <div className="bg-white border border-slate-200/80 p-5 rounded-2xl shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <button
@@ -162,7 +186,7 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
               <ArrowLeft size={14} />
               Voltar ao Almoxarifado
             </button>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tracking-tight flex items-center gap-2">
               <Edit3 className="text-amber-600" size={24} />
               Editar Ficha: {item.name}
             </h2>
@@ -186,9 +210,9 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
         <div className="lg:col-span-8 space-y-6">
           
           {/* SEÇÃO 1: IDENTIFICAÇÃO DETALHADA */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif font-bold text-base text-slate-900 flex items-center gap-2">
+              <h3 className="font-bold tracking-tight text-base text-slate-900 flex items-center gap-2">
                 <Tag size={18} className="text-amber-600" />
                 1. Identificação do Insumo
               </h3>
@@ -293,16 +317,39 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
                 />
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  URL da Fotografia
+              <div className="sm:col-span-2 space-y-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Fotografia do Insumo (URL ou Upload · usada no Studio Virtual)
                 </label>
-                <input
-                  type="url"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-slate-800 text-xs focus:outline-none focus:border-amber-500"
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="https://... ou envie uma foto local"
+                    className="flex-1 min-w-0 w-full sm:min-w-[200px] px-3.5 py-2.5 sm:py-2 rounded-xl border border-slate-200 text-slate-800 text-xs focus:outline-none focus:border-amber-500"
+                  />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold cursor-pointer">
+                    <Upload size={14} />
+                    <span>Enviar Foto</span>
+                    <input type="file" accept="image/*" onChange={handleImageFileUpload} className="hidden" />
+                  </label>
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setImageUrl('')}
+                      className="px-2.5 py-2 rounded-xl border border-slate-200 text-xs text-slate-500 hover:text-rose-600"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+                {imageUrl && (
+                  <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-200">
+                    <img src={imageUrl} alt="Prévia do insumo" className="w-12 h-12 rounded-lg object-contain bg-white border border-slate-200" />
+                    <span className="text-[11px] text-slate-500">Prévia carregada para recorte automático no Studio Virtual</span>
+                  </div>
+                )}
               </div>
 
               <div className="sm:col-span-2">
@@ -320,9 +367,9 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
           </div>
 
           {/* SEÇÃO 2: TRÊS UNIDADES INDEPENDENTES & CONVERSÕES */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif font-bold text-base text-slate-900 flex items-center gap-2">
+              <h3 className="font-bold tracking-tight text-base text-slate-900 flex items-center gap-2">
                 <Layers size={18} className="text-amber-600" />
                 2. Unidades de Medida e Conversões Inteligentes
               </h3>
@@ -423,16 +470,16 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
           </div>
 
           {/* SEÇÃO 3: AQUISIÇÃO E CUSTEIO */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif font-bold text-base text-slate-900 flex items-center gap-2">
+              <h3 className="font-bold tracking-tight text-base text-slate-900 flex items-center gap-2">
                 <DollarSign size={18} className="text-amber-600" />
                 3. Aquisição & Custo Médio Ponderado
               </h3>
               <span className="text-[11px] text-slate-400 font-mono">Custeio</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Preço Lote *
@@ -523,9 +570,9 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
           </div>
 
           {/* SEÇÃO 4: GESTÃO & NÍVEIS DE REPOSIÇÃO */}
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 sm:p-8 shadow-xs space-y-5">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 sm:p-8 shadow-xs space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="font-serif font-bold text-base text-slate-900 flex items-center gap-2">
+              <h3 className="font-bold tracking-tight text-base text-slate-900 flex items-center gap-2">
                 <ShieldCheck size={18} className="text-amber-600" />
                 4. Gestão do Saldo Físico & Reposição
               </h3>
@@ -583,8 +630,8 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
 
         {/* COLUNA LATERAL: PREVIEW AO VIVO */}
         <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white border border-slate-200/80 rounded-3xl p-6 shadow-xs space-y-5 sticky top-24">
-            <h4 className="font-serif font-bold text-sm text-slate-900 flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-5 lg:sticky lg:top-24">
+            <h4 className="font-bold tracking-tight text-sm text-slate-900 flex items-center justify-between border-b border-slate-100 pb-3">
               <span>Ficha Técnica do Insumo</span>
               <Sparkles size={16} className="text-amber-600" />
             </h4>
@@ -610,7 +657,7 @@ export const InventoryEditScreen: React.FC<InventoryEditScreenProps> = ({
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 block">
                 {category}
               </span>
-              <h4 className="font-serif font-bold text-base text-slate-900 leading-snug">
+              <h4 className="font-bold tracking-tight text-base text-slate-900 leading-snug">
                 {name || 'Nome do Insumo'}
               </h4>
               <p className="text-[11px] text-slate-500 font-mono">

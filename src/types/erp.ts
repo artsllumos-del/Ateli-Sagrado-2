@@ -203,6 +203,7 @@ export interface QuoteItem {
  quantity: number;
  unitPrice: number;
  total: number;
+ customComposition?: ProductMaterialComposition[];
 }
 
 export interface DocumentSnapshot {
@@ -234,6 +235,9 @@ export interface Quote {
  isDeleted?: boolean;
  createdAt: string;
  snapshot?: DocumentSnapshot;
+ source?: string;
+ studioCreationId?: string;
+ studioShareSlug?: string;
 }
 
 export type OrderStatus = 'received' | 'approved' | 'production' | 'finishing' | 'packing' | 'ready' | 'completed' | 'cancelled';

@@ -9,10 +9,12 @@ import { toast } from './Toast';
 import { useSubscription } from '../hooks/useSubscription';
 import { Pagination } from './Pagination';
 import { PageHeader, FilterBar, EmptyState, Button, Badge, ConfirmDialog } from './ui';
+import { MotionReveal } from './ui/MotionPrimitives';
 import { jsPDF } from 'jspdf';
 import { getPdfThemeColors } from '../utils/theme';
 import { loadLogoBase64 } from '../utils/pdf';
 import { calculateOrderTotals, calculateItemTotal, roundCurrency } from '../utils/finance';
+import { getTodayLocalIso, getCurrentMonthLocalIso, addDaysLocal, formatDateBR, isDateOverdue } from '../utils/date';
 
 export interface OrdersViewProps {
   initialFilter?: {
@@ -137,7 +139,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       doc.setFont('Helvetica', 'normal');
       doc.setTextColor(100, 116, 139);
       doc.text(compAddress, marginX, currentY);
-      doc.text(`Emissão: ${new Date(o.date).toLocaleDateString('pt-BR')}`, 195, currentY, { align: 'right' });
+      doc.text(`Emissão: ${formatDateBR(o.date)}`, 195, currentY, { align: 'right' });
 
       currentY += 10;
 
@@ -164,7 +166,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       doc.setTextColor(71, 85, 105);
       doc.setFont('Helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(`Prazo de Entrega Previsto: ${new Date(o.dueDate).toLocaleDateString('pt-BR')}`, marginX + 4, currentY + 16);
+      doc.text(`Prazo de Entrega Previsto: ${formatDateBR(o.dueDate)}`, marginX + 4, currentY + 16);
       doc.text(`Status do Pedido: ${getStatusLabel(o.status).toUpperCase()}`, marginX + 4, currentY + 21);
 
       currentY += 32;
@@ -289,7 +291,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
   const [ordersPerPage, setOrdersPerPage] = useState(6);
 
   // Filter orders
-  const todayDateStr = new Date().toISOString().split('T')[0];
+  const todayDateStr = getTodayLocalIso();
   const filteredOrders = useMemo(() => {
     const s = (search || '').toLowerCase().trim();
     return activeOrders.filter(o => {
@@ -298,7 +300,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       const quoteCodeStr = (o.originQuoteCode || o.originQuoteId || '').toLowerCase();
       const matchesSearch = !s || clientStr.includes(s) || orderNumStr.includes(s) || quoteCodeStr.includes(s);
       
-      const isOrderDelayed = !['completed', 'shipped', 'delivered', 'cancelled'].includes(o.status) && Boolean(o.dueDate && o.dueDate < todayDateStr);
+      const isOrderDelayed = !['completed', 'shipped', 'delivered', 'cancelled'].includes(o.status) && isDateOverdue(o.dueDate, todayDateStr);
       const matchesStatus = 
         selectedStatus === 'all' ? true :
         selectedStatus === 'delayed' ? isOrderDelayed :
@@ -322,13 +324,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       return;
     }
     const maxOrders = currentPlan?.limits?.maxOrdersPerMonth ?? 999;
-    if (maxOrders > 0 && maxOrders < 999 && orders.length >= maxOrders) {
+    const currentMonthOrders = activeOrders.filter(o => (o.date || '').startsWith(getCurrentMonthLocalIso())).length;
+    if (maxOrders > 0 && maxOrders < 999 && currentMonthOrders >= maxOrders) {
       toast.error("Limite Mensal Atingido", `Seu plano permite até ${maxOrders} pedidos por mês. Faça upgrade para continuar.`);
       return;
     }
 
     setClientId(activeClients[0]?.id || '');
-    setDueDate(new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]); // 10 days out
+    setDueDate(addDaysLocal(getTodayLocalIso(), 10)); // 10 days out
     setStatus('received');
     setItems([]);
     setSelectedProdId(activeProducts[0]?.id || '');
@@ -399,7 +402,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       clientName: client?.name || "Cliente",
       items,
       totalValue: subtotalValue,
-      date: new Date().toISOString().split('T')[0],
+      date: getTodayLocalIso(),
       dueDate,
       status,
       productionProgress: 0
@@ -480,8 +483,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
       `*DETALHES DO SEU PEDIDO: ${order.orderNumber}*`,
       `-----------------------------------------`,
       `Cliente: ${order.clientName}`,
-      `Data de Emissão: ${new Date(order.date).toLocaleDateString('pt-BR')}`,
-      `Prazo Previsto: ${new Date(order.dueDate).toLocaleDateString('pt-BR')}`,
+      `Data de Emissão: ${formatDateBR(order.date)}`,
+      `Prazo Previsto: ${formatDateBR(order.dueDate)}`,
       `Status Operacional: ${getStatusLabel(order.status)}`,
       `-----------------------------------------`,
       `*ITENS:*`
@@ -501,13 +504,17 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
   };
 
   const handleCopyShare = (order: Order) => {
-    navigator.clipboard.writeText(getShareText(order));
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(getShareText(order)).catch(() => {});
+    }
     toast.success("Copiado!", "Detalhamento formatado copiado para a área de transferência.");
   };
 
-  const handleWhatsAppShare = (order: Order) => {
+  const getWhatsAppShareUrl = (order: Order) => {
+    const client = clients.find(c => c.id === order.clientId);
+    const phoneDigits = (client?.whatsapp || client?.phone || '').replace(/\D/g, '');
     const text = encodeURIComponent(getShareText(order));
-    window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
+    return `https://api.whatsapp.com/send?phone=${phoneDigits}&text=${text}`;
   };
 
   return (
@@ -560,18 +567,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
           />
 
           {/* Grid list of Orders */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <MotionReveal>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             {paginatedOrders.map(order => {
-              const isDelayed = order.status !== 'completed' && new Date(order.dueDate) < new Date();
+              const isDelayed = !['completed', 'cancelled'].includes(order.status) && isDateOverdue(order.dueDate, todayDateStr);
 
               return (
                 <div 
                   key={order.id} 
-                  className="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm hover:shadow-md transition-all flex flex-col justify-between space-y-4"
+                  className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-5 shadow-sm erp-card-hover transition-all flex flex-col justify-between space-y-4"
                 >
                   <div className="space-y-3">
                     {/* Top Row */}
-                    <div className="flex justify-between items-start">
+                    <div className="flex justify-between items-start gap-2 flex-wrap">
                       <div>
                         <h3 className="font-bold text-sm text-slate-900 font-mono flex items-center gap-2 flex-wrap">
                           <span>{order.orderNumber}</span>
@@ -581,13 +589,13 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                             </span>
                           )}
                           {isDelayed && (
-                            <span className="px-2 py-0.5 bg-rose-500/10 text-rose-600 rounded-md text-[9px] font-bold tracking-wider animate-pulse">
+                            <span className="px-2 py-0.5 bg-rose-500/10 text-rose-600 rounded-md text-[9px] font-bold tracking-wider">
                               ATRASADO
                             </span>
                           )}
                         </h3>
                         <p className="text-[10px] text-slate-450 mt-1">
-                          Emissão: {new Date(order.date).toLocaleDateString('pt-BR')}
+                          Emissão: {formatDateBR(order.date)}
                         </p>
                       </div>
 
@@ -616,7 +624,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                         <Calendar size={12} className="text-slate-400" />
                         <span>Prazo: </span>
                         <span className={isDelayed ? 'text-rose-500 font-bold' : 'text-slate-700'}>
-                          {new Date(order.dueDate).toLocaleDateString('pt-BR')}
+                          {formatDateBR(order.dueDate)}
                         </span>
                       </div>
                     </div>
@@ -652,8 +660,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                   </div>
 
                   {/* Pricing and Bottom Action Drawer */}
-                  <div className="pt-4.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-                    <span className="text-sm font-black text-slate-900 font-mono">
+                  <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+                    <span className="text-sm sm:text-base font-black text-slate-900 font-mono tabular-nums">
                       R$ {order.totalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                     </span>
 
@@ -661,81 +669,87 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                       {/* Timeline Detail Screen */}
                       <button
                         onClick={() => { setSelectedOrder(order); setActiveScreen('detail'); }}
-                        className="px-2.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-[10.5px] font-bold text-slate-650 rounded-lg flex items-center gap-1 cursor-pointer transition-colors"
+                        className="min-h-[36px] px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-[11px] font-bold text-slate-650 rounded-xl flex items-center gap-1.5 cursor-pointer transition-colors"
                         title="Timeline & Detalhes"
                       >
-                        <Eye size={12} /> Timeline
+                        <Eye size={13} /> Timeline
                       </button>
 
                       {/* Print Screen */}
                       <button
                         onClick={() => { setSelectedOrder(order); setActiveScreen('print'); handleDownloadPdf(order); }}
-                        className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg cursor-pointer transition-colors"
+                        className="w-9 h-9 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-colors"
                         title="Imprimir Recibo"
+                        aria-label="Imprimir recibo"
                       >
-                        <Printer size={12} />
+                        <Printer size={14} />
                       </button>
 
                       {/* Share Screen */}
                       <button
                         onClick={() => { setSelectedOrder(order); setActiveScreen('share'); }}
-                        className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg cursor-pointer transition-colors"
+                        className="w-9 h-9 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl cursor-pointer transition-colors"
                         title="Compartilhar Pedido"
+                        aria-label="Compartilhar pedido"
                       >
-                        <Share2 size={12} />
+                        <Share2 size={14} />
                       </button>
 
                       {/* Edit Screen */}
                       <button
                         onClick={() => handleOpenEdit(order)}
-                        className="p-1.5 border border-slate-200 hover:bg-slate-50 text-slate-650 hover:text-amber-600 rounded-lg cursor-pointer transition-all duration-200 active:scale-95"
+                        className="w-9 h-9 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 hover:text-amber-600 rounded-xl cursor-pointer transition-all duration-200 active:scale-95"
                         title="Editar Pedido"
+                        aria-label="Editar pedido"
                       >
-                        <Edit3 size={12} />
+                        <Edit3 size={14} />
                       </button>
 
                       {/* Cancel controller */}
-                      {cancelConfirmId === order.id ? (
-                        <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-lg p-0.5 animate-fade-in" title="Confirmar Cancelamento (Estorno completo)">
+                      {order.status !== 'cancelled' && order.status !== 'completed' && (
+                        cancelConfirmId === order.id ? (
+                          <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 rounded-xl p-1 animate-fade-in" title="Confirmar Cancelamento (Estorno completo)">
+                            <button
+                              onClick={() => {
+                                cancelOrder(order.id);
+                                setCancelConfirmId(null);
+                                toast.success("Pedido Cancelado", `Pedido ${order.orderNumber} cancelado com estorno completo.`);
+                              }}
+                              className="min-h-[28px] px-2.5 py-0.5 bg-amber-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Sim
+                            </button>
+                            <button
+                              onClick={() => setCancelConfirmId(null)}
+                              className="min-h-[28px] px-2.5 py-0.5 bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Não
+                            </button>
+                          </div>
+                        ) : (
                           <button
-                            onClick={() => {
-                              cancelOrder(order.id);
-                              setCancelConfirmId(null);
-                              toast.success("Pedido Cancelado", `Pedido ${order.orderNumber} cancelado com estorno completo.`);
-                            }}
-                            className="px-2 py-0.5 bg-amber-600 text-white rounded text-[9px] font-bold cursor-pointer"
+                            onClick={() => setCancelConfirmId(order.id)}
+                            className="w-9 h-9 flex items-center justify-center border border-slate-200 hover:bg-amber-50 text-slate-650 hover:text-amber-600 rounded-xl cursor-pointer transition-all duration-200 active:scale-95"
+                            title="Cancelar Pedido (Estornar Insumos e Financeiro)"
+                            aria-label="Cancelar pedido"
                           >
-                            Sim
+                            <Ban size={14} />
                           </button>
-                          <button
-                            onClick={() => setCancelConfirmId(null)}
-                            className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded text-[9px] font-bold cursor-pointer"
-                          >
-                            Não
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setCancelConfirmId(order.id)}
-                          className="p-1.5 border border-slate-200 hover:bg-amber-50 text-slate-650 hover:text-amber-600 rounded-lg cursor-pointer transition-all duration-200 active:scale-95"
-                          title="Cancelar Pedido (Estornar Insumos e Financeiro)"
-                        >
-                          <Ban size={12} />
-                        </button>
+                        )
                       )}
 
                       {/* Delete controller */}
                       {deleteConfirmId === order.id ? (
-                        <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-lg p-0.5">
+                        <div className="flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-xl p-1">
                           <button
                             onClick={() => handleConfirmDelete(order.id)}
-                            className="px-2 py-0.5 bg-rose-600 text-white rounded text-[9px] font-bold cursor-pointer"
+                            className="min-h-[28px] px-2.5 py-0.5 bg-rose-600 text-white rounded-lg text-[10px] font-bold cursor-pointer"
                           >
                             Sim
                           </button>
                           <button
                             onClick={() => setDeleteConfirmId(null)}
-                            className="px-2 py-0.5 bg-slate-200 text-slate-700 rounded text-[9px] font-bold cursor-pointer"
+                            className="min-h-[28px] px-2.5 py-0.5 bg-slate-200 text-slate-700 rounded-lg text-[10px] font-bold cursor-pointer"
                           >
                             Não
                           </button>
@@ -743,10 +757,11 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                       ) : (
                         <button
                           onClick={() => setDeleteConfirmId(order.id)}
-                          className="p-1.5 border border-slate-200 hover:bg-rose-50 text-slate-650 hover:text-rose-600 rounded-lg cursor-pointer transition-all duration-200 active:scale-95"
+                          className="w-9 h-9 flex items-center justify-center border border-slate-200 hover:bg-rose-50 text-slate-650 hover:text-rose-600 rounded-xl cursor-pointer transition-all duration-200 active:scale-95"
                           title="Excluir Pedido"
+                          aria-label="Excluir pedido"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={14} />
                         </button>
                       )}
                     </div>
@@ -767,6 +782,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
               </div>
             )}
           </div>
+          </MotionReveal>
 
           {/* Standardized Pagination */}
           <Pagination
@@ -784,24 +800,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
       {/* 2. ADD SCREEN */}
       {activeScreen === 'add' && (
-        <div className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
+        <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
           {/* Header fixo */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95 shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Registrar Novo Pedido de Venda</h3>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Registrar Novo Pedido de Venda</h3>
                 <p className="text-[11px] text-slate-500">Mapeamento de insumos, faturamento e logística</p>
               </div>
             </div>
             <button
               onClick={() => setActiveScreen('list')}
-              className="text-xs font-bold text-slate-400 hover:text-slate-600"
+              className="hidden sm:inline-flex text-xs font-bold text-slate-400 hover:text-slate-600"
             >
               Voltar para a Lista
             </button>
@@ -889,18 +906,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
               {/* Items List layout */}
               <div className="border border-slate-100 rounded-xl overflow-hidden divide-y divide-slate-100">
                 {items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center px-4 py-2.5 bg-slate-50/20 text-xs font-semibold">
-                    <div>
-                      <p className="text-slate-850">{item.productName}</p>
+                  <div key={idx} className="flex flex-col min-[440px]:flex-row justify-between min-[440px]:items-center gap-2 px-4 py-3 bg-slate-50/20 text-xs font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-slate-850 truncate">{item.productName}</p>
                       <p className="text-[10px] text-slate-450 mt-0.5">Preço Unitário: R$ {item.price.toFixed(2)}</p>
                     </div>
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center justify-between min-[440px]:justify-end gap-4 shrink-0">
                       <p className="text-slate-600 font-bold">{item.quantity} un</p>
-                      <span className="font-mono text-slate-800 w-20 text-right">R$ {item.total.toFixed(2)}</span>
+                      <span className="font-mono tabular-nums text-slate-800 sm:w-20 text-right">R$ {item.total.toFixed(2)}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveItem(item.productId)}
-                        className="text-rose-500 hover:text-rose-600 font-bold text-lg px-2 cursor-pointer"
+                        className="w-9 h-9 inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl font-bold text-lg cursor-pointer"
+                        aria-label="Remover item"
                       >
                         ×
                       </button>
@@ -914,23 +932,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between font-bold text-xs">
                 <span className="text-slate-500 uppercase">Faturamento do Pedido</span>
-                <span className="font-mono text-slate-950 text-sm">
+                <span className="font-mono tabular-nums text-slate-950 text-sm">
                   R$ {subtotalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex justify-end gap-2">
+            <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveScreen('list')}
-                className="px-4 py-2 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-500 cursor-pointer"
+                className="min-h-[42px] px-4 py-2.5 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-500 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-md active:scale-95"
+                className="min-h-[42px] px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-md active:scale-95"
               >
                 Adicionar Pedido
               </button>
@@ -941,24 +959,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
       {/* 3. EDIT SCREEN */}
       {activeScreen === 'edit' && selectedOrder && (
-        <div className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
+        <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
           {/* Header fixo */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95 shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Editar Pedido {selectedOrder.orderNumber}</h3>
-                <p className="text-[11px] text-slate-500 font-mono">ID: {selectedOrder.id}</p>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Editar Pedido {selectedOrder.orderNumber}</h3>
+                <p className="text-[11px] text-slate-500 font-mono truncate">ID: {selectedOrder.id}</p>
               </div>
             </div>
             <button
               onClick={() => setActiveScreen('list')}
-              className="text-xs font-bold text-slate-400 hover:text-slate-600"
+              className="hidden sm:inline-flex text-xs font-bold text-slate-400 hover:text-slate-600"
             >
               Voltar para a Lista
             </button>
@@ -1048,18 +1067,19 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
               {/* Items Summary Table */}
               <div className="border border-slate-100 rounded-xl overflow-hidden divide-y divide-slate-100">
                 {items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center px-4 py-2.5 bg-slate-50/20 text-xs font-semibold">
-                    <div>
-                      <p className="text-slate-850">{item.productName}</p>
+                  <div key={idx} className="flex flex-col min-[440px]:flex-row justify-between min-[440px]:items-center gap-2 px-4 py-3 bg-slate-50/20 text-xs font-semibold">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-slate-850 truncate">{item.productName}</p>
                       <p className="text-[10px] text-slate-450 mt-0.5">Preço Unitário: R$ {item.price.toFixed(2)}</p>
                     </div>
-                    <div className="flex items-center gap-6">
+                    <div className="flex items-center justify-between min-[440px]:justify-end gap-4 shrink-0">
                       <p className="text-slate-600 font-bold">{item.quantity} un</p>
-                      <span className="font-mono text-slate-800 w-20 text-right">R$ {item.total.toFixed(2)}</span>
+                      <span className="font-mono tabular-nums text-slate-800 sm:w-20 text-right">R$ {item.total.toFixed(2)}</span>
                       <button
                         type="button"
                         onClick={() => handleRemoveItem(item.productId)}
-                        className="text-rose-500 hover:text-rose-600 font-bold text-lg px-2 cursor-pointer"
+                        className="w-9 h-9 inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl font-bold text-lg cursor-pointer"
+                        aria-label="Remover item"
                       >
                         ×
                       </button>
@@ -1070,23 +1090,23 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between font-bold text-xs">
                 <span className="text-slate-500 uppercase">Faturamento do Pedido</span>
-                <span className="font-mono text-slate-950 text-sm">
+                <span className="font-mono tabular-nums text-slate-950 text-sm">
                   R$ {subtotalValue.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex justify-end gap-2">
+            <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveScreen('list')}
-                className="px-4 py-2 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-500 cursor-pointer"
+                className="min-h-[42px] px-4 py-2.5 border border-slate-200 hover:bg-slate-100 rounded-xl text-xs font-bold text-slate-500 cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-md active:scale-95"
+                className="min-h-[42px] px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-all shadow-md active:scale-95"
               >
                 Salvar Alterações
               </button>
@@ -1097,24 +1117,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
       {/* 4. DETAIL/TIMELINE SCREEN */}
       {activeScreen === 'detail' && selectedOrder && (
-        <div className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
+        <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-6 space-y-6 shadow-sm max-w-3xl mx-auto">
           {/* Header fixo */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 flex-wrap">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer transition-all active:scale-95 shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Histórico & Rastreabilidade de Pedido</h3>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Histórico & Rastreabilidade de Pedido</h3>
                 <p className="text-[11px] text-slate-500">Fluxo cronológico operacional detalhado</p>
               </div>
             </div>
             <button
               onClick={() => setActiveScreen('list')}
-              className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs flex items-center gap-1.5"
+              className="hidden sm:flex px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs items-center gap-1.5"
             >
               Voltar ao Fluxo
             </button>
@@ -1136,7 +1157,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
             </div>
             <div>
               <p className="text-[9px] uppercase font-bold text-slate-400">Entrega Prevista</p>
-              <p className="font-bold text-slate-850 mt-1">{new Date(selectedOrder.dueDate).toLocaleDateString('pt-BR')}</p>
+              <p className="font-bold text-slate-850 mt-1">{formatDateBR(selectedOrder.dueDate)}</p>
             </div>
           </div>
 
@@ -1198,31 +1219,32 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
       {/* 5. PRINT RECEIPT SCREEN */}
       {activeScreen === 'print' && selectedOrder && (
-        <div className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm max-w-3xl mx-auto print:border-0 print:shadow-none print:p-0 print:max-w-none">
+        <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-6 space-y-6 shadow-sm max-w-3xl mx-auto print:border-0 print:shadow-none print:p-0 print:max-w-none">
           {/* Header fixo de visualização */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 print:hidden">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 print:hidden">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Visualização de Recibo do Pedido</h3>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Visualização de Recibo do Pedido</h3>
                 <p className="text-[11px] text-slate-500">Layout preparado e otimizado para impressão</p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 w-full sm:w-auto">
               <button
                 onClick={() => handleDownloadPdf(selectedOrder)}
-                className="px-4 py-2 bg-slate-900 text-white font-bold text-xs rounded-xl hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer"
+                className="flex-1 sm:flex-none min-h-[38px] px-4 py-2 bg-slate-900 text-white font-bold text-xs rounded-xl hover:bg-slate-800 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Printer size={13} /> Gerar PDF / Baixar
+                <Printer size={14} /> Gerar PDF / Baixar
               </button>
               <button
                 onClick={() => setActiveScreen('list')}
-                className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs"
+                className="min-h-[38px] px-3.5 py-2 border border-slate-200 hover:bg-slate-50 rounded-xl font-bold text-slate-600 text-xs"
               >
                 Cancelar
               </button>
@@ -1230,7 +1252,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
           </div>
 
           {/* Real Invoice Layout Container (Stylized for pristine company aesthetics) */}
-          <div className="p-8 border border-slate-200 rounded-2xl bg-white space-y-6 max-w-2xl mx-auto print:border-0 print:p-0 font-sans">
+          <div className="p-4 sm:p-8 border border-slate-200 rounded-2xl bg-white space-y-6 max-w-2xl mx-auto print:border-0 print:p-0 font-sans">
             {/* Custom Logo Integration */}
             {settings.docLogo && settings.docLogo !== '📿' ? (
               <div className="flex justify-between items-center pb-2 border-b border-slate-100">
@@ -1254,29 +1276,29 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
             )}
 
             {/* Invoice Top header */}
-            <div className="flex justify-between items-start border-b border-slate-200 pb-5">
+            <div className="flex flex-col sm:flex-row justify-between items-start gap-3 border-b border-slate-200 pb-5">
               <div className="space-y-1.5">
-                <h4 className="text-2xl font-extrabold text-slate-900 tracking-tight">{selectedOrder.snapshot?.companyName || settings.companyName || "Ateliê Sagrado"}</h4>
+                <h4 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">{selectedOrder.snapshot?.companyName || settings.companyName || "Ateliê Sagrado"}</h4>
                 {settings.slogan && <p className="text-xs text-amber-600 font-medium italic">{settings.slogan}</p>}
                 {settings.docHeader && <p className="text-[11px] text-slate-500 font-medium">{settings.docHeader}</p>}
-                <p className="text-[10px] text-slate-400 font-mono">EMISSÃO DO RECIBO: {new Date().toLocaleDateString('pt-BR')}</p>
+                <p className="text-[10px] text-slate-400 font-mono">EMISSÃO DO RECIBO: {formatDateBR(getTodayLocalIso())}</p>
               </div>
-              <div className="text-right">
-                <span className="px-3.5 py-1 bg-slate-900 text-white rounded text-xs font-mono font-bold">
+              <div className="sm:text-right shrink-0">
+                <span className="inline-block px-3.5 py-1 bg-slate-900 text-white rounded text-xs font-mono font-bold">
                   {selectedOrder.orderNumber}
                 </span>
-                <p className="text-[10px] text-slate-400 mt-2">Data do Pedido: {new Date(selectedOrder.date).toLocaleDateString('pt-BR')}</p>
+                <p className="text-[10px] text-slate-400 mt-2">Data do Pedido: {formatDateBR(selectedOrder.date)}</p>
               </div>
             </div>
 
             {/* Client & Shipping Address info */}
-            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl text-xs">
               <div>
                 <p className="text-[9px] uppercase font-bold text-slate-400 tracking-wide">Sacado / Cliente</p>
                 <p className="font-extrabold text-slate-800 mt-1">{selectedOrder.clientName}</p>
-                <p className="text-slate-500 mt-0.5">Prazo Previsto: {new Date(selectedOrder.dueDate).toLocaleDateString('pt-BR')}</p>
+                <p className="text-slate-500 mt-0.5">Prazo Previsto: {formatDateBR(selectedOrder.dueDate)}</p>
               </div>
-              <div className="text-right">
+              <div className="sm:text-right">
                 <p className="text-[9px] uppercase font-bold text-slate-400 tracking-wide">Estágio Atual</p>
                 <span className="inline-block mt-1 text-[10px] font-black text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-100">
                   {getStatusLabel(selectedOrder.status).toUpperCase()}
@@ -1285,14 +1307,14 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
             </div>
 
             {/* Tabular Items list */}
-            <div className="space-y-2">
+            <div className="space-y-2 overflow-x-auto">
               <p className="text-[9px] uppercase font-bold text-slate-400 tracking-wide">Itens Faturados</p>
-              <table className="w-full text-xs text-left border-collapse">
+              <table className="w-full min-w-[440px] text-xs text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 font-bold bg-slate-50/50">
                     <th className="py-2.5 px-3">Artigo Religioso / Produto</th>
-                    <th className="py-2.5 px-3 text-center">Quantidade</th>
-                    <th className="py-2.5 px-3 text-right">Valor Unitário</th>
+                    <th className="py-2.5 px-3 text-center">Qtd</th>
+                    <th className="py-2.5 px-3 text-right">Unitário</th>
                     <th className="py-2.5 px-3 text-right">Total</th>
                   </tr>
                 </thead>
@@ -1301,8 +1323,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
                     <tr key={i}>
                       <td className="py-3 px-3">{item.productName}</td>
                       <td className="py-3 px-3 text-center">{item.quantity}</td>
-                      <td className="py-3 px-3 text-right">R$ {item.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
-                      <td className="py-3 px-3 text-right font-mono">R$ {item.total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums">R$ {item.price.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums">R$ {item.total.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1346,24 +1368,25 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
 
       {/* 6. SHARE HUB SCREEN */}
       {activeScreen === 'share' && selectedOrder && (
-        <div className="bg-white border border-slate-100 rounded-2xl p-6 space-y-6 shadow-sm max-w-xl mx-auto">
+        <div className="bg-white border border-slate-100 rounded-2xl p-4 sm:p-6 space-y-6 shadow-sm max-w-xl mx-auto">
           {/* Header fixo */}
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setActiveScreen('list')}
-                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center border border-slate-200 hover:bg-slate-50 text-slate-650 rounded-xl cursor-pointer shrink-0"
+                aria-label="Voltar"
               >
                 <ArrowLeft size={16} />
               </button>
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Compartilhar Pedido</h3>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">Compartilhar Pedido</h3>
                 <p className="text-[11px] text-slate-500">Enviar detalhamento rápido para o cliente</p>
               </div>
             </div>
             <button
               onClick={() => setActiveScreen('list')}
-              className="text-xs font-bold text-slate-400 hover:text-slate-600"
+              className="hidden sm:inline-flex text-xs font-bold text-slate-400 hover:text-slate-600"
             >
               Voltar
             </button>
@@ -1379,20 +1402,22 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ initialFilter }) => {
             </div>
 
             {/* Action buttons list */}
-            <div className="grid grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-3">
               <button
                 onClick={() => handleCopyShare(selectedOrder)}
-                className="py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="min-h-[44px] py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Copy size={15} /> Copiar Mensagem
               </button>
 
-              <button
-                onClick={() => handleWhatsAppShare(selectedOrder)}
-                className="py-3 bg-emerald-650 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              <a
+                href={getWhatsAppShareUrl(selectedOrder)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <MessageSquare size={15} /> WhatsApp Cliente
-              </button>
+              </a>
             </div>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../../lib/utils';
+import { AnimatedMetric } from './MotionPrimitives';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   hoverable?: boolean;
@@ -26,9 +27,9 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(({
     <div
       ref={ref}
       className={cn(
-        'bg-white rounded-2xl border border-[rgba(42,36,32,0.06)] shadow-xs relative',
+        'bg-white/95 backdrop-blur-xs rounded-2xl border border-[rgba(42,36,32,0.06)] shadow-xs relative',
         flashlight && 'flashlight-card group',
-        hoverable && !flashlight && 'transition-all duration-200 hover:shadow-md hover:border-[rgba(42,36,32,0.12)]',
+        hoverable && !flashlight && 'erp-card-hover',
         paddingStyles[padding],
         className
       )}
@@ -47,7 +48,7 @@ export const CardHeader: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className = '',
   ...props
 }) => (
-  <div className={`flex items-center justify-between pb-3 border-b border-slate-100 mb-4 ${className}`} {...props}>
+  <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-4 ${className}`} {...props}>
     {children}
   </div>
 );
@@ -57,7 +58,7 @@ export const CardTitle: React.FC<React.HTMLAttributes<HTMLHeadingElement>> = ({
   className = '',
   ...props
 }) => (
-  <h3 className={`text-sm sm:text-base font-serif font-bold text-slate-900 tracking-tight flex items-center gap-2 ${className}`} {...props}>
+  <h3 className={`text-sm sm:text-base font-bold text-slate-900 tracking-tight flex items-center gap-2 ${className}`} {...props}>
     {children}
   </h3>
 );
@@ -87,12 +88,12 @@ export const CardFooter: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
   className = '',
   ...props
 }) => (
-  <div className={`pt-3 border-t border-slate-100 mt-4 flex items-center justify-end gap-2.5 ${className}`} {...props}>
+  <div className={`pt-3 border-t border-slate-100 mt-4 flex flex-wrap items-center justify-end gap-2.5 ${className}`} {...props}>
     {children}
   </div>
 );
 
-/* High-efficiency StatCard */
+/* High-efficiency StatCard aligned with Dashboard executive KPI strip */
 export interface StatCardProps {
   title: string;
   value: React.ReactNode;
@@ -110,12 +111,21 @@ export interface StatCardProps {
 }
 
 const statVariantStyles = {
-  default: 'border-slate-200/80 bg-white text-slate-900',
-  gold: 'border-amber-200/90 bg-amber-50/30 text-amber-950',
-  warning: 'border-amber-200/90 bg-amber-50/30 text-amber-950',
-  emerald: 'border-emerald-200/90 bg-emerald-50/30 text-emerald-950',
-  rose: 'border-rose-200/90 bg-rose-50/30 text-rose-950',
-  sky: 'border-sky-200/90 bg-sky-50/30 text-sky-950',
+  default: 'border-slate-200/80 bg-white/95 text-slate-900',
+  gold: 'border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/35 text-slate-900',
+  warning: 'border-amber-200/80 bg-gradient-to-br from-white via-white to-amber-50/35 text-slate-900',
+  emerald: 'border-emerald-200/80 bg-gradient-to-br from-white via-white to-emerald-50/35 text-slate-900',
+  rose: 'border-rose-200/80 bg-gradient-to-br from-white via-white to-rose-50/35 text-slate-900',
+  sky: 'border-sky-200/80 bg-gradient-to-br from-white via-white to-sky-50/35 text-slate-900',
+};
+
+const statIconStyles = {
+  default: 'bg-slate-100 text-slate-700',
+  gold: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/60',
+  warning: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/60',
+  emerald: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/60',
+  rose: 'bg-rose-50 text-rose-600 ring-1 ring-rose-200/60',
+  sky: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200/60',
 };
 
 export const StatCard: React.FC<StatCardProps> = ({
@@ -130,41 +140,55 @@ export const StatCard: React.FC<StatCardProps> = ({
   className = '',
 }) => {
   const effectiveSubtitle = subtitle || description;
+  const renderedValue =
+    typeof value === 'string' || typeof value === 'number' ? (
+      <AnimatedMetric value={value} />
+    ) : (
+      value
+    );
+
   return (
     <div
       onClick={onClick}
-      className={`
-        rounded-2xl border p-4 sm:p-5 shadow-2xs transition-control relative overflow-hidden
-        ${onClick ? 'cursor-pointer hover:shadow-xs hover:border-slate-300 active:scale-[0.99]' : ''}
-        ${statVariantStyles[variant] || statVariantStyles.default}
-        ${className}
-      `}
+      className={cn(
+        'rounded-2xl border p-3.5 sm:p-5 shadow-2xs backdrop-blur-xs relative overflow-hidden flex flex-col justify-between transition-all duration-180',
+        onClick ? 'cursor-pointer erp-card-hover' : '',
+        statVariantStyles[variant] || statVariantStyles.default,
+        className
+      )}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider truncate mb-1">
+      <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3">
+        <div className="flex items-center gap-2 min-w-0">
+          {icon && (
+            <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 ${statIconStyles[variant] || statIconStyles.default}`}>
+              {icon}
+            </div>
+          )}
+          <p className="text-[11px] sm:text-xs font-semibold text-slate-600 truncate">
             {title}
           </p>
-          <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
-            {value}
-          </div>
-          {effectiveSubtitle && (
-            <p className="text-xs text-slate-500 mt-1 truncate">
-              {effectiveSubtitle}
-            </p>
-          )}
         </div>
+        {onClick && (
+          <span className="w-6 h-6 rounded-full border border-slate-200/80 text-slate-400 flex items-center justify-center shrink-0 text-[10px]">
+            ↗
+          </span>
+        )}
+      </div>
 
-        {icon && (
-          <div className="p-2.5 rounded-xl bg-slate-100/80 text-slate-700 shrink-0">
-            {icon}
-          </div>
+      <div className="min-w-0">
+        <div className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums truncate">
+          {renderedValue}
+        </div>
+        {effectiveSubtitle && (
+          <p className="text-[11px] font-medium text-slate-500 mt-1 truncate">
+            {effectiveSubtitle}
+          </p>
         )}
       </div>
 
       {trend && (
         <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center gap-1.5 text-xs">
-          <span className={`font-semibold ${trend.positive ? 'text-emerald-600' : 'text-rose-600'}`}>
+          <span className={`font-semibold font-mono tabular-nums ${trend.positive ? 'text-emerald-600' : 'text-rose-600'}`}>
             {trend.value}
           </span>
           {trend.label && (

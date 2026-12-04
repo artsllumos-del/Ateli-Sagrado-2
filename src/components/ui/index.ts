@@ -20,5 +20,7 @@ export * from './Spinner';
 export * from './ConfirmDialog';
 export * from './PageHeader';
 export * from './FilterBar';
+export * from './VaultVisuals';
+export * from './MotionPrimitives';
 export * from '../Toast';
 export * from '../layout';

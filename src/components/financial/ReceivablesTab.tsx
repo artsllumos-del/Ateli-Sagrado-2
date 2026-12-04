@@ -8,7 +8,9 @@ import {
 } from 'lucide-react';
 import { toast } from '../Toast';
 import { Pagination } from '../Pagination';
-import { Button, Badge, EmptyState, StatCard } from '../ui';
+import { Button, Badge, EmptyState, StatCard, ConfirmDialog } from '../ui';
+import { MotionReveal } from '../ui/MotionPrimitives';
+import { getTodayLocalIso, formatDateBR, isDateOverdue } from '../../utils/date';
 
 interface ReceivablesTabProps {
   onOpenCheckout?: (rec: AccountReceivable) => void;
@@ -29,7 +31,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
   const [clientId, setClientId] = useState('');
   const [category, setCategory] = useState('Venda de Terço');
   const [amount, setAmount] = useState('');
-  const [issueDate, setIssueDate] = useState(new Date().toISOString().split('T')[0]);
+  const [issueDate, setIssueDate] = useState(() => getTodayLocalIso());
   const [dueDate, setDueDate] = useState('');
   const [totalInstallments, setTotalInstallments] = useState(1);
   const [notes, setNotes] = useState('');
@@ -37,15 +39,17 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
 
   // Settlement Form State
   const [settleAmount, setSettleAmount] = useState('');
-  const [settleDate, setSettleDate] = useState(new Date().toISOString().split('T')[0]);
+  const [settleDate, setSettleDate] = useState(() => getTodayLocalIso());
   const [settleMethod, setSettleMethod] = useState<'pix' | 'credit_card' | 'debit_card' | 'bank_slip' | 'cash'>('pix');
   const [settleNotes, setSettleNotes] = useState('');
   const [isSettling, setIsSettling] = useState(false);
+  const [deleteConfirmReceivable, setDeleteConfirmReceivable] = useState<{ id: string; description: string } | null>(null);
 
-  const nowStr = new Date().toISOString().split('T')[0];
+  const nowStr = getTodayLocalIso();
 
   const filteredReceivables = receivables.filter(r => {
-    const isOverdue = r.status !== 'received' && r.dueDate < nowStr;
+    if (r.isDeleted) return false;
+    const isOverdue = r.status !== 'received' && isDateOverdue(r.dueDate, nowStr);
     if (filterStatus !== 'all') {
       if (filterStatus === 'overdue' && !isOverdue) return false;
       if (filterStatus === 'pending' && (r.status === 'received' || isOverdue)) return false;
@@ -71,15 +75,17 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
     receivablesPage * receivablesPerPage
   );
 
-  const totalPending = receivables
+  const activeReceivables = receivables.filter(r => !r.isDeleted);
+
+  const totalPending = activeReceivables
     .filter(r => r.status !== 'received')
     .reduce((acc, r) => acc + (r.amount - (r.receivedAmount || 0)), 0);
 
-  const totalOverdue = receivables
-    .filter(r => r.status !== 'received' && r.dueDate < nowStr)
+  const totalOverdue = activeReceivables
+    .filter(r => r.status !== 'received' && isDateOverdue(r.dueDate, nowStr))
     .reduce((acc, r) => acc + (r.amount - (r.receivedAmount || 0)), 0);
 
-  const totalReceived = receivables
+  const totalReceived = activeReceivables
     .filter(r => r.status === 'received')
     .reduce((acc, r) => acc + (r.receivedAmount || r.amount), 0);
 
@@ -186,12 +192,12 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
   // ----------------------------------------------------
   if (screen === 'add') {
     return (
-      <div className="space-y-6 animate-slide-in-up max-w-4xl mx-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+      <MotionReveal className="space-y-5 sm:space-y-6 max-w-4xl mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setScreen('list')}
-            className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-2 min-h-[38px] text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
           >
             <ArrowLeft size={15} />
             <span>Voltar para Contas a Receber</span>
@@ -199,9 +205,9 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
           <span className="text-xs text-slate-500 font-medium">Novo Recebível</span>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-6">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5 sm:space-y-6">
           <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">Cadastrar Nova Conta a Receber</h3>
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">Cadastrar Nova Conta a Receber</h3>
             <p className="text-xs text-slate-500 mt-1">Registre pagamentos a prazo, encomendas, paróquias ou vendas diretas.</p>
           </div>
 
@@ -227,7 +233,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
                   className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 bg-white"
                 >
                   <option value="">(Digitar cliente avulso abaixo)</option>
-                  {clients.map(c => (
+                  {clients.filter(c => !c.isDeleted).map(c => (
                     <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
@@ -324,11 +330,12 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
               />
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setScreen('list')}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Cancelar
               </Button>
@@ -338,13 +345,14 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
                 disabled={isSubmitting}
                 isLoading={isSubmitting}
                 icon={<Check size={15} />}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Salvar Conta a Receber
               </Button>
             </div>
           </form>
         </div>
-      </div>
+      </MotionReveal>
     );
   }
 
@@ -355,12 +363,12 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
     const remainingBalance = settleItem.amount - (settleItem.receivedAmount || 0);
 
     return (
-      <div className="space-y-6 animate-slide-in-up max-w-2xl mx-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+      <MotionReveal className="space-y-5 sm:space-y-6 max-w-2xl mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <button
             type="button"
             onClick={() => { setSettleItem(null); setScreen('list'); }}
-            className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-2 min-h-[38px] text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
           >
             <ArrowLeft size={15} />
             <span>Voltar para Contas a Receber</span>
@@ -368,16 +376,16 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
           <span className="text-xs text-slate-500 font-medium">Baixa de Recebimento</span>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-6">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5 sm:space-y-6">
           <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">Registrar Recebimento</h3>
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">Registrar Recebimento</h3>
             <p className="text-xs text-slate-500 mt-1">Confirmar entrada financeira e creditar automaticamente no Fluxo de Caixa.</p>
           </div>
 
           <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-4 text-xs space-y-2">
             <div className="font-bold text-sm text-slate-900">{settleItem.description}</div>
             <div className="text-slate-600">Cliente / Pagador: <span className="font-semibold text-slate-800">{settleItem.clientName}</span></div>
-            <div className="text-slate-600">Vencimento Original: <span className="font-semibold text-slate-800">{settleItem.dueDate.split('-').reverse().join('/')}</span></div>
+            <div className="text-slate-600">Vencimento Original: <span className="font-semibold text-slate-800">{formatDateBR(settleItem.dueDate)}</span></div>
             <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between">
               <span className="text-slate-500 font-medium">Saldo Restante a Receber:</span>
               <span className="font-mono font-bold text-sm text-slate-900 tabular-nums">
@@ -439,11 +447,12 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
               />
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => { setSettleItem(null); setScreen('list'); }}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Cancelar
               </Button>
@@ -453,13 +462,14 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
                 disabled={isSettling}
                 isLoading={isSettling}
                 icon={<Check size={15} />}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Confirmar Recebimento e Creditar no Caixa
               </Button>
             </div>
           </form>
         </div>
-      </div>
+      </MotionReveal>
     );
   }
 
@@ -469,7 +479,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
   return (
     <div className="space-y-6 select-none font-sans">
       {/* Overview Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <MotionReveal delay={0.04} className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         <StatCard
           title="Total a Receber"
           value={`R$ ${totalPending.toFixed(2)}`}
@@ -491,26 +501,26 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
           variant="emerald"
           icon={<CheckCircle2 size={18} />}
         />
-      </div>
+      </MotionReveal>
 
       {/* Filter and Action Bar */}
-      <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3">
+      <div className="bg-white border border-slate-200/80 p-3.5 sm:p-4 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+        <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3 min-w-0">
           <div className="relative flex-1 max-w-md">
             <input
               type="text"
               placeholder="Buscar por descrição, cliente ou categoria..."
               value={searchTerm}
               onChange={e => { setSearchTerm(e.target.value); setReceivablesPage(1); }}
-              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
+              className="w-full min-h-[38px] pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
             />
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+            <Search size={14} className="absolute left-3 top-3 text-slate-400" />
           </div>
 
-          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+          <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
             <button
               onClick={() => { setFilterStatus('all'); setReceivablesPage(1); }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 filterStatus === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -518,7 +528,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
             </button>
             <button
               onClick={() => { setFilterStatus('pending'); setReceivablesPage(1); }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 filterStatus === 'pending' ? 'bg-white text-amber-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -526,7 +536,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
             </button>
             <button
               onClick={() => { setFilterStatus('overdue'); setReceivablesPage(1); }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 filterStatus === 'overdue' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -534,7 +544,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
             </button>
             <button
               onClick={() => { setFilterStatus('received'); setReceivablesPage(1); }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                 filterStatus === 'received' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -547,6 +557,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
           variant="primary"
           onClick={handleOpenAdd}
           icon={<Plus size={15} />}
+          className="w-full md:w-auto min-h-[40px]"
         >
           Nova Conta a Receber
         </Button>
@@ -557,19 +568,19 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
         {/* Mobile Cards (< sm) */}
         <div className="block sm:hidden divide-y divide-slate-100">
           {paginatedReceivables.map(r => {
-            const isOverdue = r.status !== 'received' && r.dueDate < nowStr;
+            const isOverdue = r.status !== 'received' && isDateOverdue(r.dueDate, nowStr);
             return (
-              <div key={r.id} className="p-4 space-y-3">
+              <div key={r.id} className="p-4 space-y-3 erp-card-hover">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-sm text-slate-900 truncate">{r.description}</span>
-                  <Badge variant={r.status === 'received' ? 'success' : isOverdue ? 'danger' : 'warning'} size="xs">
+                  <Badge variant={r.status === 'received' ? 'success' : isOverdue ? 'danger' : 'warning'} size="xs" className="shrink-0">
                     {r.status === 'received' ? 'Recebido' : isOverdue ? 'Em Atraso' : 'A Vencer'}
                   </Badge>
                 </div>
 
-                <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Cliente: {r.clientName}</span>
-                  <span>Vencimento: {r.dueDate.split('-').reverse().join('/')}</span>
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="truncate">Cliente: {r.clientName}</span>
+                  <span className="font-mono shrink-0">{formatDateBR(r.dueDate)}</span>
                 </div>
 
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100">
@@ -580,29 +591,25 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     {r.status !== 'received' && (
                       <Button
                         size="xs"
                         variant="success"
                         onClick={() => handleOpenSettle(r)}
                         icon={<FileCheck2 size={13} />}
+                        className="min-h-[36px] px-3"
                       >
                         Baixar
                       </Button>
                     )}
                     <button
                       type="button"
-                      onClick={() => {
-                        if (confirm(`Excluir a conta a receber "${r.description}"?`)) {
-                          deleteReceivable(r.id);
-                          toast.success('Cobrança removida.');
-                        }
-                      }}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      onClick={() => setDeleteConfirmReceivable({ id: r.id, description: r.description })}
+                      className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
                       title="Excluir cobrança"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size={15} />
                     </button>
                   </div>
                 </div>
@@ -628,13 +635,13 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
               {paginatedReceivables.map(r => {
-                const isOverdue = r.status !== 'received' && r.dueDate < nowStr;
+                const isOverdue = r.status !== 'received' && isDateOverdue(r.dueDate, nowStr);
                 return (
                   <tr key={r.id} className="hover:bg-slate-50/60 transition-colors">
                     <td className="py-3.5 px-4 font-medium text-slate-900">{r.description}</td>
                     <td className="py-3.5 px-4 text-slate-600">{r.clientName}</td>
                     <td className="py-3.5 px-4 text-slate-500">{r.category}</td>
-                    <td className="py-3.5 px-4 font-mono">{r.dueDate.split('-').reverse().join('/')}</td>
+                    <td className="py-3.5 px-4 font-mono">{formatDateBR(r.dueDate)}</td>
                     <td className="py-3.5 px-4 font-mono">{r.installmentNumber || 1}/{r.totalInstallments || 1}</td>
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 tabular-nums">
                       R$ {r.amount.toFixed(2)}
@@ -658,12 +665,7 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            if (confirm(`Excluir a conta a receber "${r.description}"?`)) {
-                              deleteReceivable(r.id);
-                              toast.success('Cobrança removida.');
-                            }
-                          }}
+                          onClick={() => setDeleteConfirmReceivable({ id: r.id, description: r.description })}
                           className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                           title="Excluir cobrança"
                         >
@@ -701,6 +703,25 @@ export const ReceivablesTab: React.FC<ReceivablesTabProps> = () => {
         onItemsPerPageChange={(val) => { setReceivablesPerPage(val); setReceivablesPage(1); }}
         labelSingular="conta a receber"
         labelPlural="contas a receber"
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteConfirmReceivable)}
+        onClose={() => setDeleteConfirmReceivable(null)}
+        onConfirm={() => {
+          if (!deleteConfirmReceivable) return;
+          deleteReceivable(deleteConfirmReceivable.id);
+          toast.success('Cobrança removida.');
+          setDeleteConfirmReceivable(null);
+        }}
+        title="Excluir Conta a Receber"
+        description={
+          <>
+            Deseja realmente excluir a conta a receber <strong className="text-slate-800">"{deleteConfirmReceivable?.description}"</strong>?
+          </>
+        }
+        confirmText="Excluir Cobrança"
+        variant="danger"
       />
     </div>
   );

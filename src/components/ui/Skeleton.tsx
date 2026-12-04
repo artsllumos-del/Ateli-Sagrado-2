@@ -30,7 +30,7 @@ export const Skeleton: React.FC<SkeletonProps> = ({
 
   return (
     <div
-      className={`animate-pulse bg-slate-200/80 ${getVariantClasses()} ${className}`}
+      className={`skeleton-shimmer bg-slate-200/75 ${getVariantClasses()} ${className}`}
       style={{
         width,
         height,
@@ -46,14 +46,14 @@ export const TableSkeleton: React.FC<{ rows?: number; cols?: number }> = ({
   cols = 4,
 }) => {
   return (
-    <div className="w-full space-y-2.5 p-4 bg-white rounded-2xl border border-slate-200/80 animate-pulse">
-      <div className="h-6 bg-slate-200 rounded-lg w-1/4 mb-4" />
+    <div className="w-full space-y-2.5 p-4 bg-white rounded-2xl border border-slate-200/80">
+      <div className="h-6 skeleton-shimmer bg-slate-200/80 rounded-lg w-1/3 sm:w-1/4 mb-4" />
       {Array.from({ length: rows }).map((_, r) => (
-        <div key={r} className="flex gap-4 py-2 border-b border-slate-100 last:border-none">
+        <div key={r} className="flex gap-3 sm:gap-4 py-2 border-b border-slate-100 last:border-none">
           {Array.from({ length: cols }).map((_, c) => (
             <div
               key={c}
-              className="h-4 bg-slate-150 rounded"
+              className="h-4 skeleton-shimmer bg-slate-100 rounded"
               style={{ width: `${100 / cols}%` }}
             />
           ))}

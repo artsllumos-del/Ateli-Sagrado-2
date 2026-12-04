@@ -13,7 +13,9 @@ import {
 import { Pagination } from './Pagination';
 import { PayablesTab } from './financial/PayablesTab';
 import { ReceivablesTab } from './financial/ReceivablesTab';
-import { PageHeader, FilterBar, EmptyState, StatCard, Button, Badge } from './ui';
+import { PageHeader, FilterBar, EmptyState, StatCard, Button, Badge, ConfirmDialog } from './ui';
+import { MotionReveal } from './ui/MotionPrimitives';
+import { getTodayLocalIso, formatDateBR, parseLocalDate, toDateIsoPrefix } from '../utils/date';
 
 type PaymentMethod = 'pix' | 'credit_card' | 'debit_card' | 'cash' | 'bank_slip' | 'bank_transfer';
 type ActiveTab = 'dashboard' | 'payables' | 'receivables';
@@ -54,10 +56,11 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
   const [txCategory, setTxCategory] = useState('Venda de Terço');
   const [txContact, setTxContact] = useState('');
   const [txValue, setTxValue] = useState('');
-  const [txDate, setTxDate] = useState(new Date().toISOString().split('T')[0]);
+  const [txDate, setTxDate] = useState(() => getTodayLocalIso());
   const [txPaymentMethod, setTxPaymentMethod] = useState<PaymentMethod>('pix');
   const [txNotes, setTxNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deleteConfirmTx, setDeleteConfirmTx] = useState<{ id: string; desc: string } | null>(null);
 
   // Financial summary calculations
   const { totalIncome, totalExpense, currentBalance, netResult } = useMemo(() => {
@@ -94,7 +97,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
       }
 
       return true;
-    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    }).sort((a, b) => (parseLocalDate(b.date)?.getTime() || 0) - (parseLocalDate(a.date)?.getTime() || 0));
   }, [transactions, selectedType, search]);
 
   const paginatedTransactions = useMemo(() => {
@@ -110,10 +113,10 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
     const sorted = [...transactions].filter(t => !t.isDeleted).sort((a, b) => a.date.localeCompare(b.date));
     
     sorted.forEach(t => {
-      const monthKey = t.date.substring(0, 7); // YYYY-MM
+      const monthKey = (toDateIsoPrefix(t.date) || getTodayLocalIso()).substring(0, 7); // YYYY-MM
       if (!monthlyMap[monthKey]) {
         const [year, m] = monthKey.split('-');
-        const dateObj = new Date(parseInt(year), parseInt(m) - 1, 1);
+        const dateObj = new Date(parseInt(year, 10), parseInt(m, 10) - 1, 15, 12, 0, 0);
         const label = dateObj.toLocaleDateString('pt-BR', { month: 'short' });
         monthlyMap[monthKey] = { month: label, income: 0, expense: 0 };
       }
@@ -135,7 +138,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
     setTxCategory(defaultType === 'income' ? 'Venda de Terço' : 'Compra de Materiais');
     setTxContact('');
     setTxValue('');
-    setTxDate(new Date().toISOString().split('T')[0]);
+    setTxDate(getTodayLocalIso());
     setTxPaymentMethod('pix');
     setTxNotes('');
     setScreen('new_transaction');
@@ -172,10 +175,14 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
   };
 
   const handleDeleteTx = (id: string, desc: string) => {
-    if (confirm(`Deseja realmente excluir o lançamento "${desc}"?`)) {
-      deleteTransaction(id);
-      toast.success('Lançamento removido do fluxo de caixa.');
-    }
+    setDeleteConfirmTx({ id, desc });
+  };
+
+  const handleConfirmDeleteTx = () => {
+    if (!deleteConfirmTx) return;
+    deleteTransaction(deleteConfirmTx.id);
+    toast.success('Lançamento removido do fluxo de caixa.');
+    setDeleteConfirmTx(null);
   };
 
   // ----------------------------------------------------
@@ -183,12 +190,12 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
   // ----------------------------------------------------
   if (screen === 'new_transaction') {
     return (
-      <div className="space-y-6 animate-slide-in-up max-w-3xl mx-auto">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+      <MotionReveal className="space-y-5 sm:space-y-6 max-w-3xl mx-auto">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setScreen('list')}
-            className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-2 min-h-[38px] text-xs font-bold text-slate-700 hover:text-slate-900 bg-white border border-slate-200 px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-all cursor-pointer shadow-2xs"
           >
             <ArrowLeft size={15} />
             <span>Voltar para o Fluxo de Caixa</span>
@@ -196,9 +203,9 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
           <span className="text-xs text-slate-500 font-medium">Lançamento Financeiro</span>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-6">
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5 sm:space-y-6">
           <div className="border-b border-slate-100 pb-4">
-            <h3 className="text-lg font-bold text-slate-900">Novo Lançamento no Fluxo de Caixa</h3>
+            <h3 className="text-base sm:text-lg font-bold text-slate-900">Novo Lançamento no Fluxo de Caixa</h3>
             <p className="text-xs text-slate-500 mt-1">Registre entradas por vendas e encomendas ou despesas com matéria-prima e custos fixos.</p>
           </div>
 
@@ -206,14 +213,14 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
             {/* Tipo Selector */}
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-2">Tipo de Movimentação *</label>
-              <div className="grid grid-cols-2 gap-3 max-w-md">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3 max-w-md">
                 <button
                   type="button"
                   onClick={() => {
                     setTxType('income');
                     setTxCategory('Venda de Terço');
                   }}
-                  className={`p-3 rounded-xl border flex items-center justify-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
+                  className={`min-h-[42px] p-3 rounded-xl border flex items-center justify-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
                     txType === 'income'
                       ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -229,7 +236,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                     setTxType('expense');
                     setTxCategory('Compra de Materiais');
                   }}
-                  className={`p-3 rounded-xl border flex items-center justify-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
+                  className={`min-h-[42px] p-3 rounded-xl border flex items-center justify-center gap-2.5 text-xs font-bold transition-all cursor-pointer ${
                     txType === 'expense'
                       ? 'bg-rose-50 border-rose-500 text-rose-800 shadow-2xs'
                       : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -343,11 +350,12 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
               />
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-200 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => setScreen('list')}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Cancelar
               </Button>
@@ -357,13 +365,14 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                 disabled={isSubmitting}
                 isLoading={isSubmitting}
                 icon={<Check size={15} />}
+                className="w-full sm:w-auto min-h-[42px]"
               >
                 Salvar Lançamento
               </Button>
             </div>
           </form>
         </div>
-      </div>
+      </MotionReveal>
     );
   }
 
@@ -377,10 +386,10 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
         title="Núcleo Financeiro & Controladoria"
         description="Gestão de receitas, custos operacionais, fluxo de caixa e compromissos do ateliê"
         actions={
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200/70">
+          <div className="w-full sm:w-auto flex items-center gap-1.5 bg-slate-100/90 p-1 rounded-xl border border-slate-200/70 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setActiveTab('dashboard')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[38px] px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'dashboard'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -391,7 +400,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
             </button>
             <button
               onClick={() => setActiveTab('payables')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[38px] px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'payables'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -402,7 +411,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
             </button>
             <button
               onClick={() => setActiveTab('receivables')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap min-h-[38px] px-3.5 py-2 text-xs font-bold rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
                 activeTab === 'receivables'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -419,9 +428,9 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
       {/* ABA 1: FLUXO DE CAIXA (VISÃO GERAL & LANÇAMENTOS) */}
       {/* ------------------------------------------------ */}
       {activeTab === 'dashboard' && (
-        <div className="space-y-6 animate-slide-in-up">
+        <div className="space-y-6">
           {/* Top Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <MotionReveal delay={0.04} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <StatCard
               title="Saldo Atual em Caixa"
               value={`R$ ${currentBalance.toFixed(2)}`}
@@ -450,16 +459,16 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
               variant={netResult >= 0 ? "emerald" : "rose"}
               icon={<DollarSign size={18} />}
             />
-          </div>
+          </MotionReveal>
 
           {/* Compact Monthly Flow Chart */}
-          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-100">
+          <MotionReveal delay={0.08} className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 mb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Evolução do Fluxo Financeiro (Últimos Meses)</h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">Comparativo visual entre entradas e saídas</p>
               </div>
-              <div className="flex items-center gap-4 text-xs font-medium">
+              <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
                 <span className="flex items-center gap-1.5 text-emerald-700">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Entradas
                 </span>
@@ -469,16 +478,16 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
               </div>
             </div>
 
-            <div className="h-48 w-full">
+            <div className="h-48 sm:h-52 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id="flowIncome" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.28} />
                       <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
                     </linearGradient>
                     <linearGradient id="flowExpense" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#ef4444" stopOpacity={0.25} />
+                      <stop offset="5%" stopColor="#ef4444" stopOpacity={0.28} />
                       <stop offset="95%" stopColor="#ef4444" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
@@ -487,33 +496,40 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                   <YAxis tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} tickFormatter={v => `R$${v}`} />
                   <Tooltip 
                     formatter={(val: any) => [`R$ ${Number(val).toFixed(2)}`, '']}
-                    contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                    contentStyle={{
+                      borderRadius: '14px',
+                      border: '1px solid rgba(226, 232, 240, 0.9)',
+                      backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                      backdropFilter: 'blur(10px)',
+                      boxShadow: '0 10px 25px -5px rgba(15, 23, 42, 0.08)',
+                      fontSize: '12px'
+                    }}
                   />
-                  <Area type="monotone" dataKey="income" name="Entradas" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#flowIncome)" />
-                  <Area type="monotone" dataKey="expense" name="Saídas" stroke="#ef4444" strokeWidth={2} fillOpacity={1} fill="url(#flowExpense)" />
+                  <Area type="monotone" dataKey="income" name="Entradas" stroke="#10b981" strokeWidth={2.2} fillOpacity={1} fill="url(#flowIncome)" animationDuration={650} />
+                  <Area type="monotone" dataKey="expense" name="Saídas" stroke="#ef4444" strokeWidth={2.2} fillOpacity={1} fill="url(#flowExpense)" animationDuration={650} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </MotionReveal>
 
           {/* Filter Bar & Action Button */}
-          <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="bg-white border border-slate-200/80 p-3.5 sm:p-4 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
+            <div className="flex flex-1 flex-col sm:flex-row items-stretch sm:items-center gap-3 min-w-0">
               <div className="relative flex-1 max-w-md">
                 <input
                   type="text"
                   placeholder="Buscar lançamento, categoria ou contato..."
                   value={search}
                   onChange={e => { setSearch(e.target.value); setCurrentPage(1); }}
-                  className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
+                  className="w-full min-h-[38px] pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20"
                 />
-                <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
+                <Search size={14} className="absolute left-3 top-3 text-slate-400" />
               </div>
 
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto no-scrollbar shrink-0">
                 <button
                   onClick={() => { setSelectedType('all'); setCurrentPage(1); }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     selectedType === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -521,7 +537,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                 </button>
                 <button
                   onClick={() => { setSelectedType('income'); setCurrentPage(1); }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     selectedType === 'income' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -529,7 +545,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                 </button>
                 <button
                   onClick={() => { setSelectedType('expense'); setCurrentPage(1); }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap min-h-[34px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     selectedType === 'expense' ? 'bg-white text-rose-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -542,6 +558,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
               variant="primary"
               onClick={() => handleOpenNewTransaction('income')}
               icon={<Plus size={15} />}
+              className="w-full md:w-auto min-h-[40px]"
             >
               Novo Lançamento
             </Button>
@@ -552,17 +569,17 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
             {/* Mobile View (< sm) */}
             <div className="block sm:hidden divide-y divide-slate-100">
               {paginatedTransactions.map(tx => (
-                <div key={tx.id} className="p-4 space-y-2.5">
+                <div key={tx.id} className="p-4 space-y-2.5 erp-card-hover">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm text-slate-900 truncate">{tx.category}</span>
-                    <Badge variant={tx.type === 'income' ? 'success' : 'danger'} size="xs">
+                    <Badge variant={tx.type === 'income' ? 'success' : 'danger'} size="xs" className="shrink-0">
                       {tx.type === 'income' ? '+ Entrada' : '- Saída'}
                     </Badge>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-slate-500">
-                    <span>{tx.contactName || '—'}</span>
-                    <span className="font-mono">{tx.date.split('-').reverse().join('/')}</span>
+                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                    <span className="truncate">{tx.contactName || '—'}</span>
+                    <span className="font-mono shrink-0">{formatDateBR(tx.date)}</span>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-100">
@@ -576,16 +593,16 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-slate-400 uppercase bg-slate-100 px-2 py-0.5 rounded-md">
+                      <span className="text-[10px] font-mono text-slate-400 uppercase bg-slate-100 px-2 py-1 rounded-md">
                         {tx.paymentMethod}
                       </span>
                       <button
                         type="button"
                         onClick={() => handleDeleteTx(tx.id, tx.category)}
-                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                        className="w-9 h-9 flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
                         title="Excluir lançamento"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>
@@ -610,7 +627,7 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
                 <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
                   {paginatedTransactions.map(tx => (
                     <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3.5 px-4 font-mono">{tx.date.split('-').reverse().join('/')}</td>
+                      <td className="py-3.5 px-4 font-mono">{formatDateBR(tx.date)}</td>
                       <td className="py-3.5 px-4">
                         <Badge variant={tx.type === 'income' ? 'success' : 'danger'} size="xs">
                           {tx.type === 'income' ? 'Entrada' : 'Saída'}
@@ -684,6 +701,20 @@ export const FinancialView: React.FC<FinancialViewProps> = ({ initialFilter }) =
           <ReceivablesTab />
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteConfirmTx)}
+        onClose={() => setDeleteConfirmTx(null)}
+        onConfirm={handleConfirmDeleteTx}
+        title="Excluir Lançamento"
+        description={
+          <>
+            Deseja realmente excluir o lançamento <strong className="text-slate-800">"{deleteConfirmTx?.desc}"</strong>? Essa operação atualizará o saldo consolidado do fluxo de caixa.
+          </>
+        }
+        confirmText="Excluir Lançamento"
+        variant="danger"
+      />
     </div>
   );
 };

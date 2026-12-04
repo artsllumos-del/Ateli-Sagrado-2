@@ -3,6 +3,7 @@ import { useSubscription } from '../../hooks/useSubscription';
 import { useDb } from '../../context/DbContext';
 import { toast } from '../Toast';
 import { Pagination } from '../Pagination';
+import { formatDateBR as formatSafeDateBR } from '../../utils/date';
 import { 
   Sparkles, 
   CheckCircle, 
@@ -26,6 +27,7 @@ import {
   ArrowUpRight
 } from 'lucide-react';
 import { BillingInvoice, BillingCycle } from '../../domain/types/auth';
+import { MotionReveal, AnimatedMetric } from '../ui/MotionPrimitives';
 
 interface CycleOption {
   cycle: BillingCycle;
@@ -135,15 +137,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
   const progressPercent = Math.min(100, Math.max(5, Math.round((currentDaysLeft / totalDaysInCurrentCycle) * 100)));
 
   // Format dates
-  const formatDateBR = (iso?: string) => {
-    if (!iso) return '--/--/----';
-    try {
-      const d = new Date(iso);
-      return d.toLocaleDateString('pt-BR');
-    } catch {
-      return iso;
-    }
-  };
+  const formatDateBR = (iso?: string) => formatSafeDateBR(iso, '--/--/----');
 
   const handleExecuteRenewal = async () => {
     setIsRenewing(true);
@@ -203,6 +197,16 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
     }
   };
 
+  const invoiceYears = useMemo(() => {
+    const currentYear = String(new Date().getFullYear());
+    const years = new Set<string>([currentYear]);
+    (invoices || []).forEach(inv => {
+      const yr = (inv.date || '').slice(0, 4);
+      if (/^\d{4}$/.test(yr)) years.add(yr);
+    });
+    return Array.from(years).sort((a, b) => b.localeCompare(a));
+  }, [invoices]);
+
   // Invoice filtering
   const filteredInvoices = (invoices || []).filter(inv => {
     if (invoiceFilterYear === 'all') return true;
@@ -220,10 +224,10 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
     <div className="space-y-6 pb-12 font-sans select-none">
       
       {/* Top Header & Tab Navigation Bar */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
+      <MotionReveal className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold text-slate-900 tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
               Assinatura
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -231,9 +235,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
             {isExpired ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-300 text-xs font-bold animate-pulse">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-900 border border-amber-300 text-xs font-bold">
                 <AlertTriangle size={15} className="text-amber-600" />
                 Vencida • Modo Limitado
               </span>
@@ -247,11 +251,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`shrink-0 whitespace-nowrap min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
               activeTab === 'overview'
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200'
@@ -264,7 +268,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
           <button
             type="button"
             onClick={() => setActiveTab('invoices')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`shrink-0 whitespace-nowrap min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
               activeTab === 'invoices'
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200'
@@ -274,11 +278,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
             Faturas & Recibos
           </button>
         </div>
-      </div>
+      </MotionReveal>
 
       {/* EXPIRED BANNER (If in limited mode) */}
       {isExpired && (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-3xl p-5 shadow-sm space-y-3">
+        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0">
               <AlertTriangle size={22} className="text-amber-700" />
@@ -319,14 +323,14 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
         <div className="space-y-6">
           
           {/* Main Status & Validity Card */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5">
+          <MotionReveal delay={0.04} className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-5">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
                   <Clock size={12} className="text-slate-500" />
                   Status da Validade
                 </div>
-                <h3 className="text-xl font-serif font-bold text-slate-900">
+                <h3 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900">
                   {isExpired ? 'Assinatura Vencida (0 dias restantes)' : `Assinatura Válida • ${currentDaysLeft} dias restantes`}
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -334,11 +338,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full md:w-auto">
                 {isExpired ? (
                   <button
                     onClick={() => setShowConfirmModal(true)}
-                    className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-2"
+                    className="w-full md:w-auto min-h-[40px] justify-center px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-2"
                   >
                     <RotateCw size={15} />
                     Renovar Assinatura Agora
@@ -346,7 +350,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                 ) : (
                   <button
                     onClick={() => setShowConfirmModal(true)}
-                    className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-2"
+                    className="w-full md:w-auto min-h-[40px] justify-center px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition-colors shadow-sm flex items-center gap-2"
                   >
                     <Zap size={15} className="text-amber-400" />
                     Estender / Renovar Assinatura
@@ -384,16 +388,16 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                 A assinatura padrão é válida por <strong>30 dias</strong>. Você pode renovar a qualquer momento para estender o acesso integral. Abaixo, escolha o ciclo desejado — planos mais longos contam com descontos especiais de até <strong>30%</strong>.
               </p>
             </div>
-          </div>
+          </MotionReveal>
 
           {/* RENEWAL PLANS & DISCOUNT SELECTOR */}
-          <div id="renewal-plans-section" className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-6">
+          <div id="renewal-plans-section" className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-6">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-800 text-[11px] font-bold">
                 <BadgePercent size={13} className="text-amber-600" />
                 Opções de Renovação com Desconto
               </div>
-              <h3 className="text-lg font-serif font-bold text-slate-900">
+              <h3 className="text-lg font-bold tracking-tight text-slate-900">
                 Selecione o Ciclo para Renovação
               </h3>
               <p className="text-xs text-slate-500">
@@ -409,7 +413,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div
                     key={opt.cycle}
                     onClick={() => setSelectedCycle(opt.cycle)}
-                    className={`relative rounded-2xl p-5 border-2 transition-all cursor-pointer flex flex-col justify-between space-y-4 ${
+                    className={`relative rounded-2xl p-4 sm:p-5 border-2 transition-all cursor-pointer flex flex-col justify-between space-y-4 erp-card-hover ${
                       isSelected
                         ? 'border-amber-600 bg-amber-50/30 shadow-md ring-2 ring-amber-500/20'
                         : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/50'
@@ -432,7 +436,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
 
                     <div className="space-y-2 pt-1">
                       <div className="flex items-center justify-between">
-                        <h4 className="font-serif font-bold text-base text-slate-900">
+                        <h4 className="font-bold tracking-tight text-base text-slate-900">
                           {opt.name}
                         </h4>
                         <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
@@ -520,10 +524,10 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
           </div>
 
           {/* Assertive Studio Resources & Registrations Grid */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
+          <MotionReveal delay={0.06} className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="space-y-0.5">
-                <h3 className="text-base font-serif font-bold text-slate-900 flex items-center gap-2">
+                <h3 className="text-base font-bold tracking-tight text-slate-900 flex items-center gap-2">
                   <ShieldCheck size={18} className="text-emerald-600" />
                   Recursos & Cadastros Sincronizados
                 </h3>
@@ -536,11 +540,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-1">
               {/* 1. Produtos */}
               <div 
                 onClick={() => onNavigate?.('products')}
-                className={`p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 ${
+                className={`p-3.5 sm:p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 erp-card-hover ${
                   onNavigate ? 'cursor-pointer hover:border-amber-400 hover:shadow-xs bg-slate-50/70 hover:bg-white' : 'bg-slate-50 border-slate-100'
                 }`}
               >
@@ -548,7 +552,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-700 flex items-center justify-center mx-auto">
                     <Package size={17} />
                   </div>
-                  <span className="text-2xl font-bold font-mono text-slate-900 block">{activeProducts.length}</span>
+                  <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 block">
+                    <AnimatedMetric value={activeProducts.length} />
+                  </span>
                   <span className="text-xs font-bold text-slate-800 block">Produtos (Composição)</span>
                   <span className="text-[11px] text-slate-500 block">Itens ativos no catálogo</span>
                 </div>
@@ -561,7 +567,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               {/* 2. Pedidos de Venda */}
               <div 
                 onClick={() => onNavigate?.('orders')}
-                className={`p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 ${
+                className={`p-3.5 sm:p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 erp-card-hover ${
                   onNavigate ? 'cursor-pointer hover:border-amber-400 hover:shadow-xs bg-slate-50/70 hover:bg-white' : 'bg-slate-50 border-slate-100'
                 }`}
               >
@@ -569,7 +575,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-700 flex items-center justify-center mx-auto">
                     <ShoppingCart size={17} />
                   </div>
-                  <span className="text-2xl font-bold font-mono text-slate-900 block">{activeOrders.length}</span>
+                  <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 block">
+                    <AnimatedMetric value={activeOrders.length} />
+                  </span>
                   <span className="text-xs font-bold text-slate-800 block">Pedidos de Venda</span>
                   <span className="text-[11px] text-slate-500 block">Pedidos registrados</span>
                 </div>
@@ -582,7 +590,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               {/* 3. Orçamentos */}
               <div 
                 onClick={() => onNavigate?.('quotes')}
-                className={`p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 ${
+                className={`p-3.5 sm:p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 erp-card-hover ${
                   onNavigate ? 'cursor-pointer hover:border-amber-400 hover:shadow-xs bg-slate-50/70 hover:bg-white' : 'bg-slate-50 border-slate-100'
                 }`}
               >
@@ -590,7 +598,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-700 flex items-center justify-center mx-auto">
                     <FileText size={17} />
                   </div>
-                  <span className="text-2xl font-bold font-mono text-slate-900 block">{activeQuotes.length}</span>
+                  <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 block">
+                    <AnimatedMetric value={activeQuotes.length} />
+                  </span>
                   <span className="text-xs font-bold text-slate-800 block">Orçamentos</span>
                   <span className="text-[11px] text-slate-500 block">Orçamentos gerados</span>
                 </div>
@@ -603,7 +613,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               {/* 4. Clientes */}
               <div 
                 onClick={() => onNavigate?.('clients')}
-                className={`p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 ${
+                className={`p-3.5 sm:p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 erp-card-hover ${
                   onNavigate ? 'cursor-pointer hover:border-amber-400 hover:shadow-xs bg-slate-50/70 hover:bg-white' : 'bg-slate-50 border-slate-100'
                 }`}
               >
@@ -611,7 +621,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-700 flex items-center justify-center mx-auto">
                     <Users size={17} />
                   </div>
-                  <span className="text-2xl font-bold font-mono text-slate-900 block">{activeClients.length}</span>
+                  <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 block">
+                    <AnimatedMetric value={activeClients.length} />
+                  </span>
                   <span className="text-xs font-bold text-slate-800 block">Clientes</span>
                   <span className="text-[11px] text-slate-500 block">Clientes cadastrados</span>
                 </div>
@@ -624,7 +636,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               {/* 5. Insumos */}
               <div 
                 onClick={() => onNavigate?.('inventory')}
-                className={`p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 ${
+                className={`col-span-2 sm:col-span-1 p-3.5 sm:p-4 rounded-2xl border transition-all text-center flex flex-col justify-between space-y-2 erp-card-hover ${
                   onNavigate ? 'cursor-pointer hover:border-amber-400 hover:shadow-xs bg-slate-50/70 hover:bg-white' : 'bg-slate-50 border-slate-100'
                 }`}
               >
@@ -632,7 +644,9 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                   <div className="w-8 h-8 rounded-xl bg-amber-600/10 text-amber-800 flex items-center justify-center mx-auto">
                     <Hammer size={17} />
                   </div>
-                  <span className="text-2xl font-bold font-mono text-slate-900 block">{activeInventory.length}</span>
+                  <span className="text-2xl font-bold font-mono tabular-nums text-slate-900 block">
+                    <AnimatedMetric value={activeInventory.length} />
+                  </span>
                   <span className="text-xs font-bold text-slate-800 block">Estoque de Insumos</span>
                   <span className="text-[11px] text-slate-500 block">Matérias cadastradas</span>
                 </div>
@@ -642,10 +656,10 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                 </div>
               </div>
             </div>
-          </div>
+          </MotionReveal>
 
           {/* Test & Simulation Tools for User */}
-          <div className="bg-slate-50 rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+          <div className="bg-slate-50 rounded-2xl border border-slate-200/80 p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between">
               <div className="space-y-0.5">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -680,11 +694,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
 
       {/* TAB 2: FATURAS & RECIBOS */}
       {activeTab === 'invoices' && (
-        <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5">
+        <MotionReveal className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h3 className="text-lg font-serif font-bold text-slate-900">
+                <h3 className="text-lg font-bold tracking-tight text-slate-900">
                   Histórico de Faturas & Recibos
                 </h3>
                 <p className="text-xs text-slate-500">
@@ -700,17 +714,56 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                     setInvoiceFilterYear(e.target.value);
                     setInvoicesPage(1);
                   }}
-                  className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                  className="min-h-[36px] px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
                 >
                   <option value="all">Todos os anos</option>
-                  <option value="2026">2026</option>
-                  <option value="2025">2025</option>
+                  {invoiceYears.map(yr => (
+                    <option key={yr} value={yr}>{yr}</option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            {/* Invoices Table */}
-            <div className="overflow-x-auto rounded-2xl border border-slate-100">
+            {/* Invoices Mobile Cards (< md) */}
+            <div className="block md:hidden divide-y divide-slate-100 rounded-2xl border border-slate-100 overflow-hidden">
+              {paginatedInvoices.length === 0 ? (
+                <div className="py-8 px-4 text-center text-xs text-slate-400">
+                  Nenhuma fatura encontrada para este período.
+                </div>
+              ) : (
+                paginatedInvoices.map((inv) => (
+                  <div key={inv.id} className="p-4 space-y-2.5 erp-card-hover">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-sm text-slate-900">{inv.number}</span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+                        <CheckCircle size={11} /> Pago
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600 font-medium">
+                      {inv.planName} • {inv.billingCycle === 'annual' ? 'Anual' : inv.billingCycle === 'semiannual' ? 'Semestral' : inv.billingCycle === 'quarterly' ? 'Trimestral' : 'Mensal'}
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">{formatDateBR(inv.date)}</span>
+                        <span className="font-mono font-bold text-sm text-slate-900 tabular-nums">
+                          R$ {inv.amount.toFixed(2).replace('.', ',')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInvoice(inv)}
+                        className="min-h-[36px] px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                      >
+                        Visualizar
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Invoices Desktop Table (>= md) */}
+            <div className="hidden md:block overflow-x-auto rounded-2xl border border-slate-100">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
@@ -777,20 +830,20 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               labelPlural="faturas"
             />
           </div>
-        </div>
+        </MotionReveal>
       )}
 
       {/* RENEWAL CONFIRMATION MODAL */}
       {showConfirmModal && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-5 animate-scale-up">
+          <div className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-6 shadow-2xl space-y-5 animate-scale-up">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-700 flex items-center justify-center">
                   <Zap size={20} />
                 </div>
                 <div>
-                  <h3 className="font-serif font-bold text-base text-slate-900">
+                  <h3 className="font-bold tracking-tight text-base text-slate-900">
                     Confirmar Renovação
                   </h3>
                   <p className="text-[11px] text-slate-500">
@@ -837,11 +890,11 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               Ao confirmar, a validade da sua assinatura será imediatamente estendida por <strong>{activeCycleOption.durationDays} dias</strong>, assegurando que todas as operações e acessos permaneçam desbloqueados e ativos.
             </p>
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
@@ -849,7 +902,7 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
                 type="button"
                 disabled={isRenewing}
                 onClick={handleExecuteRenewal}
-                className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shadow-sm"
+                className="w-full sm:w-auto min-h-[40px] justify-center px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-2 shadow-sm"
               >
                 {isRenewing ? (
                   <>
@@ -871,14 +924,14 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
       {/* INVOICE MODAL */}
       {selectedInvoice && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-6 animate-scale-up">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-6 shadow-2xl space-y-6 animate-scale-up">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-700 flex items-center justify-center font-serif font-bold text-lg">
+                <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-700 flex items-center justify-center font-serif font-bold text-lg shrink-0">
                   AS
                 </div>
                 <div>
-                  <h3 className="font-serif font-bold text-base text-slate-900">
+                  <h3 className="font-bold tracking-tight text-base text-slate-900">
                     Recibo Oficial de Assinatura
                   </h3>
                   <p className="text-[11px] text-slate-500">
@@ -889,14 +942,14 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 text-lg leading-none cursor-pointer"
               >
                 ×
               </button>
             </div>
 
             <div className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-100">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-100">
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-bold">Número da Fatura:</span>
                   <p className="font-mono font-bold text-slate-900">{selectedInvoice.number}</p>
@@ -928,18 +981,18 @@ export const SubscriptionBillingView: React.FC<SubscriptionBillingViewProps> = (
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
+                className="w-full sm:w-auto min-h-[40px] justify-center px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-sm"
               >
                 <Printer size={14} /> Imprimir Recibo
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedInvoice(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                className="w-full sm:w-auto min-h-[40px] px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
               >
                 Fechar
               </button>

@@ -1,3 +1,4 @@
+import { authenticateRequest, checkRole } from '../../../../lib/server/erp-backend';
 import { sendTransactionalEmail } from '../../../../lib/email/resend';
 import {
   welcomeEmailTemplate,
@@ -7,6 +8,11 @@ import {
 } from '../../../../lib/email/templates';
 
 export async function POST(request: Request) {
+  const { user, errorResponse } = authenticateRequest(request);
+  if (errorResponse) return errorResponse;
+  const roleError = checkRole(user, ['VENDEDOR', 'ADMIN']);
+  if (roleError) return roleError;
+
   try {
     const body = await request.json();
     const { to, template, data, subject, html } = body;

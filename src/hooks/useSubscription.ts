@@ -9,6 +9,8 @@ export interface UseSubscriptionOptions {
   redirectTo?: string;
 }
 
+const DEFAULT_FALLBACK_CREATED_TIMESTAMP = Date.now() - 15 * 24 * 60 * 60 * 1000;
+
 export const useSubscription = (
   onNavigateOrOptions?: ((view: string) => void) | UseSubscriptionOptions,
   currentViewProp?: string
@@ -55,8 +57,7 @@ export const useSubscription = (
     } catch {
       // fallback below
     }
-    // Default fallback to 15 days ago so new accounts have 15 days remaining in their 30-day trial
-    return new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+    return new Date(DEFAULT_FALLBACK_CREATED_TIMESTAMP);
   }, [user?.createdAt, subscription?.startDate]);
 
   // Calculation of expiry date (30 days validity from account creation or specific subscription period end)
@@ -86,10 +87,10 @@ export const useSubscription = (
       ? '1 dia restante'
       : `${daysRemaining} dias restantes`;
 
-  // Force redirection to 'pricing' if subscription validity has expired
+  // Redirect to subscription screen if validity has expired
   useEffect(() => {
     if (isExpired && options.onNavigate) {
-      const target = options.redirectTo || 'pricing';
+      const target = options.redirectTo || 'subscription';
       if (options.currentView) {
         if (options.currentView !== target && options.currentView !== 'subscription') {
           options.onNavigate(target);

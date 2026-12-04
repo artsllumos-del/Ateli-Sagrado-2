@@ -1,8 +1,21 @@
 import React, { useState, useMemo } from 'react';
-import { CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, AreaChart, Area, BarChart, Bar, Cell, Legend } from 'recharts';
-import { DollarSign, Clock, CheckCircle, TrendingUp, ShoppingCart, Percent, Calendar } from 'lucide-react';
+import {
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  Legend,
+} from 'recharts';
+import { CheckCircle, Clock } from 'lucide-react';
 import { FinancialTransaction, Order, Quote } from '../../types/erp';
 import { roundCurrency, safeNumber, safeDiv } from '../../utils/finance';
+import { getTodayLocalIso, toDateIsoPrefix, addDaysLocal } from '../../utils/date';
+import { AnimatedMetric } from '../ui';
 
 interface DashboardFinanceSalesProps {
   transactions: FinancialTransaction[];
@@ -16,37 +29,30 @@ export const DashboardFinanceSales: React.FC<DashboardFinanceSalesProps> = ({
   quotes,
 }) => {
   const [financeFilter, setFinanceFilter] = useState<'today' | 'week' | 'month' | 'year'>('month');
+  const [chartView, setChartView] = useState<'bars' | 'curve'>('bars');
 
-  // Filter transactions based on date
+  const todayStr = getTodayLocalIso();
+  const oneWeekAgoStr = addDaysLocal(todayStr, -6);
+
+  const isDateInFinanceFilter = (dateStr?: string | null) => {
+    const iso = toDateIsoPrefix(dateStr);
+    if (!iso) return false;
+    if (financeFilter === 'today') return iso === todayStr;
+    if (financeFilter === 'week') return iso >= oneWeekAgoStr && iso <= todayStr;
+    if (financeFilter === 'month') return iso.startsWith(todayStr.substring(0, 7));
+    if (financeFilter === 'year') return iso.startsWith(todayStr.substring(0, 4));
+    return true;
+  };
+
   const filteredTransactions = useMemo(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    return transactions.filter((t) => !t.isDeleted && isDateInFinanceFilter(t.date));
+  }, [transactions, financeFilter, todayStr, oneWeekAgoStr]);
 
-    return transactions.filter(t => {
-      if (t.isDeleted) return false;
-
-      const txDate = new Date(t.date);
-      if (financeFilter === 'today') {
-        return t.date === todayStr;
-      } else if (financeFilter === 'week') {
-        const oneWeekAgo = new Date();
-        oneWeekAgo.setDate(today.getDate() - 7);
-        return txDate >= oneWeekAgo && txDate <= today;
-      } else if (financeFilter === 'month') {
-        return t.date.substring(0, 7) === todayStr.substring(0, 7);
-      } else if (financeFilter === 'year') {
-        return t.date.substring(0, 4) === todayStr.substring(0, 4);
-      }
-      return true;
-    });
-  }, [transactions, financeFilter]);
-
-  // Aggregate metrics based on filters
   const financeStats = useMemo(() => {
     let receita = 0;
     let despesa = 0;
 
-    filteredTransactions.forEach(t => {
+    filteredTransactions.forEach((t) => {
       if (t.type === 'income') receita += safeNumber(t.value, 0);
       else despesa += safeNumber(t.value, 0);
     });
@@ -58,132 +64,188 @@ export const DashboardFinanceSales: React.FC<DashboardFinanceSalesProps> = ({
     return { receita, despesa, saldo };
   }, [filteredTransactions]);
 
-  // Chart data for Receipts × Expenses
   const chartData = useMemo(() => {
     if (financeFilter === 'today') {
-      // Group today's transactions by category
       const categories: Record<string, { receitas: number; despesas: number }> = {};
-      filteredTransactions.forEach(t => {
+      filteredTransactions.forEach((t) => {
         const cat = t.category || 'Geral';
-        if (!categories[cat]) {
-          categories[cat] = { receitas: 0, despesas: 0 };
-        }
+        if (!categories[cat]) categories[cat] = { receitas: 0, despesas: 0 };
         if (t.type === 'income') categories[cat].receitas += t.value;
         else categories[cat].despesas += t.value;
       });
       const data = Object.entries(categories).map(([cat, val]) => ({
         name: cat,
         receitas: Number(val.receitas.toFixed(2)),
-        despesas: Number(val.despesas.toFixed(2))
+        despesas: Number(val.despesas.toFixed(2)),
       }));
       return data.length > 0 ? data : [{ name: 'Sem Movimento', receitas: 0, despesas: 0 }];
     }
 
     if (financeFilter === 'week') {
-      // Group last 7 days dynamically
-      const weekDaysData: Record<string, { receitas: number; despesas: number }> = {};
       const weekdaysName = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-      
-      // Initialize last 7 days
+      const dayBuckets: { iso: string; name: string; receitas: number; despesas: number }[] = [];
       for (let i = 6; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(d.getDate() - i);
-        const dayLabel = weekdaysName[d.getDay()];
-        weekDaysData[dayLabel] = { receitas: 0, despesas: 0 };
+        const iso = addDaysLocal(todayStr, -i);
+        const [y, m, d] = iso.split('-').map(Number);
+        const weekday = new Date(y, m - 1, d, 12, 0, 0).getDay();
+        dayBuckets.push({ iso, name: weekdaysName[weekday], receitas: 0, despesas: 0 });
       }
-
-      filteredTransactions.forEach(t => {
-        const d = new Date(t.date + 'T12:00:00');
-        const dayLabel = weekdaysName[d.getDay()];
-        if (weekDaysData[dayLabel]) {
-          if (t.type === 'income') weekDaysData[dayLabel].receitas += t.value;
-          else weekDaysData[dayLabel].despesas += t.value;
+      filteredTransactions.forEach((t) => {
+        const iso = toDateIsoPrefix(t.date);
+        const bucket = dayBuckets.find((b) => b.iso === iso);
+        if (bucket) {
+          if (t.type === 'income') bucket.receitas += safeNumber(t.value, 0);
+          else bucket.despesas += safeNumber(t.value, 0);
         }
       });
-
-      return Object.entries(weekDaysData).map(([name, val]) => ({
+      return dayBuckets.map(({ name, receitas, despesas }) => ({
         name,
-        receitas: Number(val.receitas.toFixed(2)),
-        despesas: Number(val.despesas.toFixed(2))
+        receitas: roundCurrency(receitas),
+        despesas: roundCurrency(despesas),
       }));
     }
 
     if (financeFilter === 'month') {
-      // Group current month by weeks
       const weekly = [
-        { name: 'S1 (Dias 1-7)', receitas: 0, despesas: 0 },
-        { name: 'S2 (Dias 8-14)', receitas: 0, despesas: 0 },
-        { name: 'S3 (Dias 15-21)', receitas: 0, despesas: 0 },
-        { name: 'S4 (Dias 22-31)', receitas: 0, despesas: 0 },
+        { name: 'Sem 1', receitas: 0, despesas: 0 },
+        { name: 'Sem 2', receitas: 0, despesas: 0 },
+        { name: 'Sem 3', receitas: 0, despesas: 0 },
+        { name: 'Sem 4', receitas: 0, despesas: 0 },
       ];
-      filteredTransactions.forEach(t => {
-        const parts = t.date.split('-');
+      filteredTransactions.forEach((t) => {
+        const parts = toDateIsoPrefix(t.date).split('-');
         if (parts.length < 3) return;
         const day = Number(parts[2]);
-        const idx = day >= 1 && day <= 7 ? 0 : day >= 8 && day <= 14 ? 1 : day >= 15 && day <= 21 ? 2 : 3;
-        if (t.type === 'income') weekly[idx].receitas += t.value;
-        else weekly[idx].despesas += t.value;
+        const idx = day <= 7 ? 0 : day <= 14 ? 1 : day <= 21 ? 2 : 3;
+        if (t.type === 'income') weekly[idx].receitas += safeNumber(t.value, 0);
+        else weekly[idx].despesas += safeNumber(t.value, 0);
       });
-      return weekly;
+      return weekly.map((w) => ({
+        ...w,
+        receitas: roundCurrency(w.receitas),
+        despesas: roundCurrency(w.despesas),
+      }));
     }
 
-    // Year filter - group by Month
     const monthsPT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
-    const yearData = monthsPT.map(name => ({ name, receitas: 0, despesas: 0 }));
-    
-    filteredTransactions.forEach(t => {
-      const parts = t.date.split('-');
+    const yearData = monthsPT.map((name) => ({ name, receitas: 0, despesas: 0 }));
+    filteredTransactions.forEach((t) => {
+      const parts = toDateIsoPrefix(t.date).split('-');
       if (parts.length < 2) return;
       const monthIdx = Number(parts[1]) - 1;
       if (monthIdx >= 0 && monthIdx < 12) {
-        if (t.type === 'income') yearData[monthIdx].receitas += t.value;
-        else yearData[monthIdx].despesas += t.value;
+        if (t.type === 'income') yearData[monthIdx].receitas += safeNumber(t.value, 0);
+        else yearData[monthIdx].despesas += safeNumber(t.value, 0);
       }
     });
-    return yearData;
-  }, [financeFilter, filteredTransactions]);
+    return yearData.map((m) => ({
+      ...m,
+      receitas: roundCurrency(m.receitas),
+      despesas: roundCurrency(m.despesas),
+    }));
+  }, [financeFilter, filteredTransactions, todayStr]);
 
-  // Quote conversion rate
+  const periodSalesOrders = useMemo(
+    () =>
+      activeOrders.filter(
+        (o) => !o.isCancelled && o.status !== 'cancelled' && isDateInFinanceFilter(o.date)
+      ),
+    [activeOrders, financeFilter, todayStr, oneWeekAgoStr]
+  );
+
+  const periodSalesSummary = useMemo(() => {
+    const count = periodSalesOrders.length;
+    const total = roundCurrency(
+      periodSalesOrders.reduce((sum, o) => sum + safeNumber(o.totalValue, 0), 0)
+    );
+    const averageTicket = count > 0 ? roundCurrency(total / count) : 0;
+    return { count, total, averageTicket };
+  }, [periodSalesOrders]);
+
   const quoteConversion = useMemo(() => {
-    const totalQuotes = quotes.filter(q => !q.isDeleted).length;
-    const convertedQuotes = quotes.filter(q => !q.isDeleted && q.status === 'converted').length;
+    const totalQuotes = quotes.filter((q) => !q.isDeleted).length;
+    const convertedQuotes = quotes.filter((q) => !q.isDeleted && q.status === 'converted').length;
     return Math.round(safeDiv(convertedQuotes, totalQuotes) * 100);
   }, [quotes]);
 
-  // Latest receipts and payments
-  const latestReceipts = useMemo(() => {
-    return transactions
-      .filter(t => !t.isDeleted && t.type === 'income')
-      .slice(0, 3);
-  }, [transactions]);
+  const latestReceipts = useMemo(
+    () =>
+      transactions
+        .filter((t) => !t.isDeleted && t.type === 'income')
+        .sort((a, b) => toDateIsoPrefix(b.date).localeCompare(toDateIsoPrefix(a.date)))
+        .slice(0, 3),
+    [transactions]
+  );
 
-  const latestPayments = useMemo(() => {
-    return transactions
-      .filter(t => !t.isDeleted && t.type === 'expense')
-      .slice(0, 3);
-  }, [transactions]);
+  const latestPayments = useMemo(
+    () =>
+      transactions
+        .filter((t) => !t.isDeleted && t.type === 'expense')
+        .sort((a, b) => toDateIsoPrefix(b.date).localeCompare(toDateIsoPrefix(a.date)))
+        .slice(0, 3),
+    [transactions]
+  );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      
-      {/* 1. WIDGET: FINANCEIRO */}
-      <div className="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-2xl shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
-          <div>
-            <h3 className="font-serif font-semibold text-base text-slate-900">Movimentação Financeira</h3>
-            <p className="text-[11px] text-slate-500">Fluxo real de receitas, despesas e saldo atual do ateliê</p>
+    <div className="bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-slate-200/80 dark:border-white/10 p-4 sm:p-6 rounded-2xl space-y-5 transition-colors erp-card-hover">
+      {/* Header + Controls (PlanIQ Project Overview style) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-white/10">
+        <div>
+          <h3 className="font-bold text-base text-slate-900 dark:text-white">
+            Visão Geral Financeira & Vendas
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Fluxo de caixa, ticket médio e evolução comercial do ateliê
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Chart View Switch */}
+          <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-white/5 p-1 rounded-xl border border-slate-200/70 dark:border-white/10">
+            <button
+              type="button"
+              onClick={() => setChartView('bars')}
+              className={`px-2.5 py-1.5 sm:py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                chartView === 'bars'
+                  ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Barras
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartView('curve')}
+              className={`px-2.5 py-1.5 sm:py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
+                chartView === 'curve'
+                  ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              Curva
+            </button>
           </div>
 
-          {/* Time range filters */}
-          <div className="flex items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200/80 shrink-0 self-start sm:self-auto">
-            {(['today', 'week', 'month', 'year'] as const).map(filter => {
-              const label = filter === 'today' ? 'Hoje' : filter === 'week' ? 'Semana' : filter === 'month' ? 'Mês' : 'Ano';
+          {/* Timeframe Selector */}
+          <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-white/5 p-1 rounded-xl border border-slate-200/70 dark:border-white/10 overflow-x-auto no-scrollbar max-w-full">
+            {(['today', 'week', 'month', 'year'] as const).map((filter) => {
+              const label =
+                filter === 'today'
+                  ? 'Hoje'
+                  : filter === 'week'
+                  ? 'Semana'
+                  : filter === 'month'
+                  ? 'Mês'
+                  : 'Ano';
               return (
                 <button
                   key={filter}
+                  type="button"
                   onClick={() => setFinanceFilter(filter)}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer ${
-                    financeFilter === filter ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold' : 'text-slate-500 hover:text-slate-900'
+                  className={`px-2.5 py-1.5 sm:py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    financeFilter === filter
+                      ? 'bg-white dark:bg-white/15 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   {label}
@@ -192,140 +254,225 @@ export const DashboardFinanceSales: React.FC<DashboardFinanceSalesProps> = ({
             })}
           </div>
         </div>
+      </div>
 
-        {/* Financial mini summary */}
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="bg-emerald-50/40 border border-emerald-200/60 p-3 rounded-xl">
-            <span className="block text-[9px] uppercase font-bold text-slate-500 tracking-wider">Receitas</span>
-            <span className="text-xs sm:text-sm font-bold text-emerald-800 font-mono">
-              R$ {financeStats.receita.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="bg-rose-50/40 border border-rose-200/60 p-3 rounded-xl">
-            <span className="block text-[9px] uppercase font-bold text-slate-500 tracking-wider">Despesas</span>
-            <span className="text-xs sm:text-sm font-bold text-rose-800 font-mono">
-              R$ {financeStats.despesa.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
-          <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-xl">
-            <span className="block text-[9px] uppercase font-bold text-slate-500 tracking-wider">Saldo Período</span>
-            <span className={`text-xs sm:text-sm font-bold font-mono ${financeStats.saldo >= 0 ? 'text-emerald-800' : 'text-rose-800'}`}>
-              R$ {financeStats.saldo.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-            </span>
-          </div>
+      {/* Unboxed Clean Metric Strip (60-30-10 discipline, no nested card clutter) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-4 pb-4 border-b border-slate-100 dark:border-white/10">
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Receitas</span>
+          <AnimatedMetric
+            value={financeStats.receita}
+            prefix="R$ "
+            decimals={2}
+            className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 block truncate"
+          />
         </div>
 
-        {/* Side-by-side Receipts vs Expenses Area/Bar Chart */}
-        <div className="h-44">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={chartData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.03)" />
-              <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
-              <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
-              <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '10px' }} />
-              <Legend verticalAlign="top" height={24} iconSize={8} fontSize={9} />
-              <Bar name="Receitas" dataKey="receitas" fill="#D4A039" radius={[8, 8, 8, 8]} barSize={16} />
-              <Bar name="Despesas" dataKey="despesas" fill="#B5563D" radius={[8, 8, 8, 8]} barSize={16} />
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Despesas</span>
+          <AnimatedMetric
+            value={financeStats.despesa}
+            prefix="R$ "
+            decimals={2}
+            className="text-sm sm:text-base font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 block truncate"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Saldo Período</span>
+          <AnimatedMetric
+            value={financeStats.saldo}
+            prefix="R$ "
+            decimals={2}
+            className={`text-sm sm:text-base font-bold font-mono tabular-nums block truncate ${
+              financeStats.saldo >= 0
+                ? 'text-slate-900 dark:text-white'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          />
+        </div>
+
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Pedidos</span>
+          <AnimatedMetric
+            value={periodSalesSummary.count}
+            className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white block"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Conversão</span>
+          <AnimatedMetric
+            value={quoteConversion}
+            suffix="%"
+            className="text-sm sm:text-base font-bold font-mono tabular-nums text-indigo-600 dark:text-indigo-400 block"
+          />
+        </div>
+
+        <div className="min-w-0">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Ticket Médio</span>
+          <AnimatedMetric
+            value={Math.round(periodSalesSummary.averageTicket)}
+            prefix="R$ "
+            decimals={0}
+            className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white block truncate"
+          />
+        </div>
+      </div>
+
+      {/* Main Chart Viewport */}
+      <div className="h-48 sm:h-56 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          {chartView === 'bars' ? (
+            <BarChart data={chartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
+              <XAxis
+                dataKey="name"
+                stroke="#94a3b8"
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
+              <Tooltip
+                contentStyle={{
+                  fontSize: '12px',
+                  borderRadius: '12px',
+                  border: '1px solid rgba(148,163,184,0.2)',
+                  backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                  backdropFilter: 'blur(8px)',
+                  color: '#F8FAFC',
+                }}
+              />
+              <Legend verticalAlign="top" height={28} iconType="circle" iconSize={8} />
+              <Bar
+                name="Receitas"
+                dataKey="receitas"
+                fill="#10B981"
+                radius={[8, 8, 4, 4]}
+                barSize={20}
+                animationDuration={650}
+              />
+              <Bar
+                name="Despesas"
+                dataKey="despesas"
+                fill="#CBD5E1"
+                radius={[8, 8, 4, 4]}
+                barSize={20}
+                animationDuration={650}
+              />
             </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Latest entries list */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100 text-xs">
-          <div>
-            <h4 className="font-bold text-[10px] uppercase text-slate-400 tracking-wider mb-2.5 flex items-center gap-1">
-              <CheckCircle size={12} className="text-emerald-600" /> Últimos Recebimentos
-            </h4>
-            <div className="space-y-2">
-              {latestReceipts.map(r => (
-                <div key={r.id} className="flex justify-between items-center py-0.5">
-                  <span className="text-slate-650 truncate max-w-[130px] font-medium">{r.contactName}</span>
-                  <span className="font-mono font-bold text-emerald-700 shrink-0">
-                    +R$ {r.value.toFixed(0)}
-                  </span>
-                </div>
-              ))}
-              {latestReceipts.length === 0 && (
-                <p className="text-[10px] text-slate-400 italic">Sem recebimentos recentes.</p>
-              )}
-            </div>
-          </div>
-
-          <div>
-            <h4 className="font-bold text-[10px] uppercase text-slate-400 tracking-wider mb-2.5 flex items-center gap-1">
-              <Clock size={12} className="text-rose-600" /> Últimos Pagamentos
-            </h4>
-            <div className="space-y-2">
-              {latestPayments.map(p => (
-                <div key={p.id} className="flex justify-between items-center py-0.5">
-                  <span className="text-slate-650 truncate max-w-[130px] font-medium">{p.notes || p.contactName}</span>
-                  <span className="font-mono font-bold text-rose-700 shrink-0">
-                    -R$ {p.value.toFixed(0)}
-                  </span>
-                </div>
-              ))}
-              {latestPayments.length === 0 && (
-                <p className="text-[10px] text-slate-400 italic">Sem pagamentos recentes.</p>
-              )}
-            </div>
-          </div>
-        </div>
+          ) : (
+            <AreaChart data={chartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+              <defs>
+                <linearGradient id="colorReceitasRef" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10B981" stopOpacity={0.28} />
+                  <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                </linearGradient>
+                <linearGradient id="colorDespesasRef" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#6366F1" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="#6366F1" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.14)" vertical={false} />
+              <XAxis
+                dataKey="name"
+                stroke="#94a3b8"
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+              />
+              <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
+              <Tooltip
+                contentStyle={{
+                  fontSize: '12px',
+                  borderRadius: '12px',
+                  border: '1px solid rgba(148,163,184,0.2)',
+                  backgroundColor: 'rgba(15, 23, 42, 0.94)',
+                  backdropFilter: 'blur(8px)',
+                  color: '#F8FAFC',
+                }}
+              />
+              <Legend verticalAlign="top" height={28} iconType="circle" iconSize={8} />
+              <Area
+                type="monotone"
+                name="Receitas"
+                dataKey="receitas"
+                stroke="#10B981"
+                fill="url(#colorReceitasRef)"
+                strokeWidth={2.2}
+                animationDuration={650}
+              />
+              <Area
+                type="monotone"
+                name="Despesas"
+                dataKey="despesas"
+                stroke="#6366F1"
+                fill="url(#colorDespesasRef)"
+                strokeWidth={2}
+                animationDuration={650}
+              />
+            </AreaChart>
+          )}
+        </ResponsiveContainer>
       </div>
 
-      {/* 2. WIDGET: VENDAS */}
-      <div className="bg-white border border-slate-200/80 p-5 sm:p-6 rounded-2xl shadow-xs space-y-5">
-        <div className="border-b border-slate-100 pb-4">
-          <h3 className="font-serif font-semibold text-base text-slate-900">Estatísticas de Vendas</h3>
-          <p className="text-[11px] text-slate-500">Métricas comerciais, ticket médio e conversão de orçamentos</p>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-          <div className="bg-slate-50 p-3 sm:p-3.5 rounded-xl border border-slate-200/80 text-center flex flex-col justify-between">
-            <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Pedidos Fechados</span>
-            <h4 className="text-base sm:text-lg font-mono font-black text-slate-800 mt-1">{activeOrders.length}</h4>
-            <span className="text-[9px] text-slate-400 font-semibold mt-1">Geral</span>
-          </div>
-
-          <div className="bg-slate-50 p-3 sm:p-3.5 rounded-xl border border-slate-200/80 text-center flex flex-col justify-between">
-            <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Conversão</span>
-            <h4 className="text-base sm:text-lg font-mono font-black text-slate-800 mt-1">{quoteConversion}%</h4>
-            <span className="text-[9px] text-emerald-700 font-semibold mt-1">Orçamentos</span>
-          </div>
-
-          <div className="bg-slate-50 p-3 sm:p-3.5 rounded-xl border border-slate-200/80 text-center flex flex-col justify-between">
-            <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">Ticket Médio</span>
-            <h4 className="text-base sm:text-lg font-mono font-black text-slate-800 mt-1">
-              R$ {activeOrders.length > 0 ? Math.round(financeStats.receita / activeOrders.length) : 0}
-            </h4>
-            <span className="text-[9px] text-slate-400 font-semibold mt-1">Estimado</span>
-          </div>
-        </div>
-
-        {/* Dynamic Area Chart showing revenue evolution */}
-        <div className="space-y-2">
-          <h4 className="text-[10px] uppercase font-bold text-slate-400 tracking-wider flex items-center gap-1">
-            <TrendingUp size={12} className="text-amber-500" /> Curva de Crescimento do Ateliê
+      {/* Latest Entries Compact Split */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-6 pt-3 border-t border-slate-100 dark:border-white/10 text-xs">
+        <div>
+          <h4 className="font-semibold text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 flex items-center gap-1.5">
+            <CheckCircle size={13} className="text-emerald-600 dark:text-emerald-400" />
+            <span>Últimos Recebimentos</span>
           </h4>
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorFaturamento" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#D4A039" stopOpacity={0.25} />
-                    <stop offset="95%" stopColor="#D4A039" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.03)" />
-                <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} tickLine={false} />
-                <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
-                <Tooltip contentStyle={{ fontSize: '11px', borderRadius: '10px' }} />
-                <Area type="monotone" name="Evolução Faturamento" dataKey="receitas" stroke="#D4A039" fillOpacity={1} fill="url(#colorFaturamento)" strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="space-y-2">
+            {latestReceipts.map((r) => (
+              <div
+                key={r.id}
+                className="flex justify-between items-center gap-3 py-1 border-b border-slate-100/70 dark:border-white/5 last:border-none"
+              >
+                <span className="text-slate-700 dark:text-slate-300 truncate flex-1 min-w-0 font-medium">
+                  {r.contactName}
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                  +R$ {r.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            ))}
+            {latestReceipts.length === 0 && (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                Sem recebimentos recentes.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <h4 className="font-semibold text-[11px] text-slate-500 dark:text-slate-400 mb-2.5 flex items-center gap-1.5">
+            <Clock size={13} className="text-rose-500 dark:text-rose-400" />
+            <span>Últimos Pagamentos</span>
+          </h4>
+          <div className="space-y-2">
+            {latestPayments.map((p) => (
+              <div
+                key={p.id}
+                className="flex justify-between items-center gap-3 py-1 border-b border-slate-100/70 dark:border-white/5 last:border-none"
+              >
+                <span className="text-slate-700 dark:text-slate-300 truncate flex-1 min-w-0 font-medium">
+                  {p.notes || p.contactName}
+                </span>
+                <span className="font-mono tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                  -R$ {p.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            ))}
+            {latestPayments.length === 0 && (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                Sem pagamentos recentes.
+              </p>
+            )}
           </div>
         </div>
       </div>
-
     </div>
   );
 };

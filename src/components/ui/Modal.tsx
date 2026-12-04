@@ -67,7 +67,7 @@ export const Modal: React.FC<ModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
       {/* Backdrop */}
       <div 
-        className="fixed inset-0 bg-ink-900/40 backdrop-blur-xs transition-opacity duration-200"
+        className="fixed inset-0 bg-ink-900/45 backdrop-blur-sm transition-opacity duration-200"
         onClick={onClose}
       />
 
@@ -76,19 +76,19 @@ export const Modal: React.FC<ModalProps> = ({
         role="dialog"
         aria-modal="true"
         className={`
-          relative w-full ${sizeClasses[size]} bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl
+          relative w-full ${sizeClasses[size]} bg-white/98 backdrop-blur-md rounded-t-3xl sm:rounded-3xl shadow-2xl
           border border-slate-200/80 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] z-10
           animate-slide-in-up pb-safe ${className}
         `}
       >
         {/* Mobile Drag Handle */}
-        <div className="pt-2 pb-0.5 flex justify-center sm:hidden shrink-0">
+        <div className="pt-2.5 pb-0.5 flex justify-center sm:hidden shrink-0">
           <div className="w-10 h-1.5 rounded-full bg-slate-200" />
         </div>
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="px-5 py-4 sm:px-6 sm:py-5 border-b border-slate-100 flex items-start justify-between gap-4 shrink-0">
-            <div>
+          <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 flex items-start justify-between gap-3 shrink-0">
+            <div className="min-w-0 flex-1">
               {title && (
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-snug">
                   {title}
@@ -105,7 +105,7 @@ export const Modal: React.FC<ModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95"
                 aria-label="Fechar"
               >
                 <X size={18} />
@@ -115,13 +115,13 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         {/* Content Body */}
-        <div className="px-5 py-4 sm:px-6 sm:py-5 overflow-y-auto flex-1 text-slate-800">
+        <div className="px-4 py-4 sm:px-6 sm:py-5 overflow-y-auto flex-1 text-slate-800">
           {children}
         </div>
 
         {/* Footer if provided */}
         {footer && (
-          <div className="px-5 py-3 sm:px-6 sm:py-4 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+          <div className="px-4 py-3 sm:px-6 sm:py-4 bg-slate-50/90 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
             {footer}
           </div>
         )}
@@ -137,7 +137,7 @@ export const ModalFooter: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
 }) => {
   return (
     <div
-      className={`px-5 py-3 sm:px-6 sm:py-4 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${className}`}
+      className={`px-4 py-3 sm:px-6 sm:py-4 bg-slate-50/90 border-t border-slate-100 flex flex-wrap items-center justify-end gap-2.5 shrink-0 ${className}`}
       {...props}
     >
       {children}

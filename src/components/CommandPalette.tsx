@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useDb } from '../context/DbContext';
-import { 
-  Search, X, Package, ShoppingCart, FileText, Users, 
+import {
+  Search, X, Package, ShoppingCart, FileText, Users,
   Hammer, TrendingUp, CreditCard, Settings, ArrowRight,
-  Plus, CornerDownLeft, Sparkles, AlertCircle
+  CornerDownLeft, Sparkles, AlertCircle, Wand2, type LucideIcon
 } from 'lucide-react';
+import { formatDateBR } from '../utils/date';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -111,23 +112,47 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       id: 'action-subscription',
       title: 'Assinatura & Renovação',
-      subtitle: 'Verificar validade de 30 dias, faturas e renovação com desconto',
+      subtitle: 'Verificar validade, faturas e plano contratado em Configurações',
       icon: CreditCard,
+      category: 'Configurações & Conta',
+      action: () => { onNavigate('settings', { tab: 'subscription' }); onClose(); }
+    },
+    {
+      id: 'action-profile',
+      title: 'Meu Perfil & Segurança',
+      subtitle: 'Dados pessoais, alteração de senha, 2FA e sessões ativas',
+      icon: Settings,
+      category: 'Configurações & Conta',
+      action: () => { onNavigate('settings', { tab: 'profile' }); onClose(); }
+    },
+    {
+      id: 'action-studio-admin',
+      title: 'Studio Virtual · Gestão do Ateliê',
+      subtitle: 'Materiais habilitados, recortes 3D, regras e criações de clientes',
+      icon: Wand2,
       category: 'Navegação do Sistema',
-      action: () => { onNavigate('subscription'); onClose(); }
+      action: () => { onNavigate('studio-admin'); onClose(); }
     },
     {
       id: 'action-settings',
       title: 'Configurações do Ateliê',
       subtitle: 'Identidade visual, parâmetros de mão de obra e documentos',
       icon: Settings,
-      category: 'Navegação do Sistema',
-      action: () => { onNavigate('settings'); onClose(); }
+      category: 'Configurações & Conta',
+      action: () => { onNavigate('settings', { tab: 'atelier' }); onClose(); }
     }
   ], [onNavigate, onClose]);
 
   // Search Results
-  const results = useMemo(() => {
+  const results = useMemo<Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    icon: LucideIcon;
+    category: string;
+    badge?: string;
+    onSelect: () => void;
+  }>>(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
       // If query is empty, show default quick actions
@@ -145,7 +170,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       id: string;
       title: string;
       subtitle: string;
-      icon: any;
+      icon: LucideIcon;
       category: string;
       badge?: string;
       onSelect: () => void;
@@ -186,7 +211,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         items.push({
           id: `order-${o.id}`,
           title: `Pedido ${o.orderNumber} - ${o.clientName}`,
-          subtitle: `Total: R$ ${o.totalValue.toFixed(2)} • Emissão: ${new Date(o.date).toLocaleDateString('pt-BR')}`,
+          subtitle: `Total: R$ ${o.totalValue.toFixed(2)} • Emissão: ${formatDateBR(o.date)}`,
           icon: ShoppingCart,
           category: 'Pedidos de Venda',
           badge: o.status,
@@ -231,7 +256,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         items.push({
           id: `quote-${qt.id}`,
           title: `Orçamento ${qt.quoteNumber || qt.id} - ${qt.clientName}`,
-          subtitle: `Total: R$ ${qt.total.toFixed(2)} • Data: ${new Date(qt.date).toLocaleDateString('pt-BR')}`,
+          subtitle: `Total: R$ ${qt.total.toFixed(2)} • Data: ${formatDateBR(qt.date)}`,
           icon: FileText,
           category: 'Orçamentos',
           badge: qt.status,
@@ -278,7 +303,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     >
       <div 
         onClick={(e) => e.stopPropagation()}
-        className="bg-white border border-slate-200/90 w-full max-w-2xl rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[82dvh] animate-slide-in-up"
+        className="bg-white border border-slate-200/90 w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[82dvh] animate-slide-in-up"
       >
         {/* Top Input Bar */}
         <div className="p-3.5 sm:p-5 border-b border-slate-150 flex items-center gap-2.5 sm:gap-3 bg-slate-50/50">

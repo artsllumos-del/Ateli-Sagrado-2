@@ -33,7 +33,8 @@ export async function PUT(request: Request) {
   if (preferences) db.users[userIdx].preferences = { ...db.users[userIdx].preferences, ...preferences };
 
   saveDb(db);
-  writeAuditLog(db, reqUser.email, 'Perfil atualizado', 'Atualização dos dados cadastrais e preferências');
+  writeAuditLog(db, reqUser.email, 'Perfil atualizado', 'Atualização dos dados cadastrais e preferências', reqUser.activeTenantId || reqUser.tenantId || 'tenant_atelie_sagrado');
 
-  return Response.json({ success: true, user: db.users[userIdx] });
+  const { password: _p, ...safeUser } = db.users[userIdx];
+  return Response.json({ success: true, user: safeUser });
 }

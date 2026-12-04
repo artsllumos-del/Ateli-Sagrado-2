@@ -4,6 +4,7 @@ import { InventoryItem, CalcMethod } from "../types/erp";
 import { jsPDF } from "jspdf";
 import { getPdfThemeColors } from "../utils/theme";
 import { loadLogoBase64, loadItemImageBase64 } from "../utils/pdf";
+import { getTodayLocalIso } from "../utils/date";
 import {
   Search,
   Grid,
@@ -29,11 +30,24 @@ import {
   Sparkles,
   ExternalLink,
   ChevronRight,
-  Maximize2
+  Maximize2,
+  ArrowRight,
+  ArrowUpRight
 } from "lucide-react";
 import { toast } from "./Toast";
 import { Pagination } from "./Pagination";
-import { Badge, EmptyState, Button, PageHeader, FilterBar, ConfirmDialog } from "./ui";
+import {
+  Badge,
+  EmptyState,
+  Button,
+  ConfirmDialog,
+  VaultHeader,
+  VaultKpiSparkCard,
+  VaultKpiGaugeCard,
+  VaultSplineChartCard,
+  VaultRecommendationCard,
+  MotionReveal,
+} from "./ui";
 import {
   InventoryAddScreen,
   InventoryEditScreen,
@@ -117,8 +131,67 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
   const lowStock = activeItems.filter((i) => i.quantity <= i.minQuantity && i.quantity > 0).length;
   const outOfStock = activeItems.filter((i) => i.quantity === 0).length;
 
+  const [chartOffset, setChartOffset] = useState(0);
+
   const valorTotalGeralEstoque = useMemo(() => {
     return activeItems.reduce((acc, item) => acc + (item.quantity || 0) * (item.unitValue || 0), 0);
+  }, [activeItems]);
+
+  const photoCoveragePct = totalItems > 0 ? Math.round((itemsWithPhotos / totalItems) * 100) : 0;
+  const healthPct = totalItems > 0 ? Math.round((normalStock / totalItems) * 100) : 0;
+  const criticalPct = totalItems > 0 ? Math.round(((lowStock + outOfStock) / totalItems) * 100) : 0;
+
+  const allCategorySplineData = useMemo(() => {
+    const map = new Map<string, { primary: number; secondary: number }>();
+    activeItems.forEach((item) => {
+      const cat = item.category || "Geral";
+      const prev = map.get(cat) || { primary: 0, secondary: 0 };
+      map.set(cat, {
+        primary: Number((prev.primary + (item.quantity || 0)).toFixed(2)),
+        secondary: Number((prev.secondary + (item.minQuantity || 0)).toFixed(2)),
+      });
+    });
+    return Array.from(map.entries()).map(([cat, vals]) => ({
+      label: cat.length > 12 ? `${cat.slice(0, 12)}…` : cat,
+      primary: vals.primary,
+      secondary: vals.secondary,
+    }));
+  }, [activeItems]);
+
+  const categorySplineData = useMemo(() => {
+    return allCategorySplineData.slice(chartOffset, chartOffset + 6);
+  }, [allCategorySplineData, chartOffset]);
+
+  const recentMovements = useMemo(() => {
+    const rows: Array<{
+      id: string;
+      date: string;
+      type: string;
+      amount: number;
+      reason?: string;
+      item: InventoryItem;
+    }> = [];
+    activeItems.forEach((item) => {
+      (item.movements || []).forEach((m) => {
+        rows.push({
+          id: m.id || `${item.id}-${m.date}`,
+          date: m.date,
+          type: m.type,
+          amount: m.amount,
+          reason: m.reason,
+          item,
+        });
+      });
+    });
+    return rows
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 4);
+  }, [activeItems]);
+
+  const restockQueue = useMemo(() => {
+    return activeItems
+      .filter((i) => i.quantity <= i.minQuantity)
+      .sort((a, b) => a.quantity - b.quantity);
   }, [activeItems]);
 
   // Filter & Search Logic
@@ -196,7 +269,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
 
     const ordersConsuming: any[] = [];
     (orders || [])
-      .filter((o) => !o.isDeleted)
+      .filter((o) => !o.isDeleted && !o.isCancelled && o.status !== "cancelled")
       .forEach((o) => {
         let totalCons = 0;
         const prodsList: string[] = [];
@@ -673,7 +746,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
         drawFooter(pageNum);
       }
 
-      const dateStr = new Date().toISOString().split("T")[0];
+      const dateStr = getTodayLocalIso();
       const fileName = options.format === 'catalog_visual'
         ? `Catalogo_Pecas_Sacras_${compName.replace(/\s+/g, "_")}_${dateStr}.pdf`
         : `Estoque_${compName.replace(/\s+/g, "_")}_${dateStr}.pdf`;
@@ -779,305 +852,567 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
 
   return (
     <div className="space-y-6 pb-16 font-sans select-none animate-slide-in-up">
-      {/* Top Header */}
-      <PageHeader
-        title={commercialMode ? "Catálogo Comercial de Matérias-Primas" : "Controle de Estoque & Matérias-Primas"}
-        description={
+      {/* 1. VAULT HEADER */}
+      <VaultHeader
+        title={commercialMode ? "Catálogo Comercial de Insumos" : "Estoque de Insumos"}
+        subtitle={
           commercialMode
-            ? "Apresentação visual para clientes: escolha cruzes, medalhas, contas e acabamentos para montagem de terços personalizados com custos protegidos."
-            : "Gestão de saldos, ficha técnica de insumos, histórico de movimentações e cálculo automatizado de custo médio ponderado."
+            ? "Apresentação visual para clientes: escolha cruzes, medalhas e contas com custos protegidos."
+            : "Gestão de saldos físicos, reservas, custo médio ponderado e reposição do ateliê."
         }
-        actions={
+        search={search}
+        onSearchChange={(val) => {
+          setSearch(val);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder="Buscar peça, SKU ou fornecedor..."
+        utilities={
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleToggleCommercialMode}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer shadow-xs ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border whitespace-nowrap ${
                 commercialMode
-                  ? "bg-emerald-600 text-white shadow-emerald-600/20 ring-2 ring-emerald-500/30"
-                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                  ? "bg-emerald-600 border-emerald-600 text-white"
+                  : "bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50"
               }`}
               title="Alternar entre modo interno e apresentação para clientes"
             >
-              {commercialMode ? <EyeOff size={15} /> : <Eye size={15} />}
-              <span>{commercialMode ? "Modo Comercial Ativo" : "Ativar Modo Comercial"}</span>
+              {commercialMode ? <EyeOff size={14} /> : <Eye size={14} />}
+              <span>{commercialMode ? "Modo Comercial" : "Modo Cliente"}</span>
             </button>
 
-            <Button
-              variant="outline"
-              size="sm"
+            <button
+              type="button"
               onClick={handleOpenExportPdf}
-              leftIcon={<Download size={14} className="text-amber-600" />}
+              className="px-3 py-2 rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              Exportar Catálogo PDF
-            </Button>
-            
-            <Button
-              size="sm"
-              onClick={handleOpenAdd}
-              leftIcon={<Plus size={15} className="text-amber-400" />}
-            >
-              Novo Insumo
-            </Button>
+              <Download size={14} className="text-slate-500" />
+              <span>Exportar PDF</span>
+            </button>
           </div>
+        }
+        primaryAction={
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-4 py-2 rounded-xl bg-[#11161D] hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <Plus size={14} className="text-[#84CC16]" />
+            <span>Novo Insumo</span>
+          </button>
+        }
+        extraBanner={
+          commercialMode ? (
+            <div className="bg-emerald-50/80 border border-emerald-200/80 p-4 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <Sparkles size={18} />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-bold text-sm text-emerald-950">
+                      Modo Comercial Ativo — Vitrine para Clientes
+                    </h4>
+                    <span className="text-[11px] font-semibold text-emerald-800">
+                      · Custos Ocultos
+                    </span>
+                  </div>
+                  <p className="text-xs text-emerald-800/90 mt-0.5 leading-relaxed">
+                    Exibe fotos das peças, crucifixos e contas disponíveis para personalização sem revelar preços de compra.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 self-end md:self-auto">
+                <label className="flex items-center gap-2 text-xs font-semibold text-emerald-900 cursor-pointer select-none bg-white px-3 py-1.5 rounded-xl border border-emerald-200/70">
+                  <input
+                    type="checkbox"
+                    checked={showStockInCatalog}
+                    onChange={(e) => setShowStockInCatalog(e.target.checked)}
+                    className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <span>Mostrar Saldo Numérico</span>
+                </label>
+
+                <Button
+                  size="sm"
+                  variant="success"
+                  onClick={handleOpenExportPdf}
+                  leftIcon={<FileDown size={14} />}
+                >
+                  Gerar PDF com Fotos
+                </Button>
+              </div>
+            </div>
+          ) : null
         }
       />
 
-      {/* Commercial Mode Notice Banner */}
-      {commercialMode && (
-        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-white border border-emerald-200/80 p-4 sm:p-5 rounded-3xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-              <Sparkles size={20} />
-            </div>
-            <div>
-              <h4 className="font-serif font-bold text-sm text-emerald-950 flex items-center gap-2">
-                Modo Comercial Ativo — Vitrine para Clientes
-                <span className="text-[10px] font-sans font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                  Custos Ocultos
-                </span>
-              </h4>
-              <p className="text-xs text-emerald-800/90 mt-0.5 leading-relaxed">
-                Mostre as fotos das peças, crucifixos e contas disponíveis para que seu cliente monte o terço personalizado. Ao exportar o PDF, as fotos serão geradas no catálogo.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 self-end md:self-auto">
-            <label className="flex items-center gap-2 text-xs font-bold text-emerald-900 cursor-pointer select-none bg-white px-3 py-1.5 rounded-xl border border-emerald-200/70 shadow-2xs">
-              <input
-                type="checkbox"
-                checked={showStockInCatalog}
-                onChange={(e) => setShowStockInCatalog(e.target.checked)}
-                className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-              />
-              <span>Mostrar Saldo Numérico</span>
-            </label>
-
-            <Button
-              size="sm"
-              variant="success"
-              onClick={handleOpenExportPdf}
-              leftIcon={<FileDown size={14} />}
-            >
-              Gerar PDF com Fotos
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* KPI Cards Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
-        <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-3xl shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Total de Matérias-Primas
-            </span>
-            <span className="text-2xl sm:text-3xl font-bold font-serif text-slate-900 mt-1 block">
-              {totalItems}
-            </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">
-              {itemsWithPhotos} com fotos ({Math.round((itemsWithPhotos / (totalItems || 1)) * 100)}%)
-            </span>
-          </div>
-          <div className="w-10 h-10 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600">
-            <Package size={20} />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-3xl shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              {commercialMode ? "Peças Disponíveis" : "Patrimônio em Estoque"}
-            </span>
-            <span className="text-2xl sm:text-3xl font-bold font-serif text-slate-900 mt-1 block">
-              {commercialMode
-                ? `${normalStock + lowStock} itens`
-                : `R$ ${valorTotalGeralEstoque.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-            </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">
-              {commercialMode ? "Prontas para confecção" : "Custo Médio Ponderado"}
-            </span>
-          </div>
-          <div className="w-10 h-10 rounded-2xl bg-amber-50 flex items-center justify-center text-amber-600 border border-amber-200/60">
-            {commercialMode ? <Sparkles size={20} /> : <DollarSign size={20} />}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-3xl shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Pronta Entrega / Alto Saldo
-            </span>
-            <span className="text-2xl sm:text-3xl font-bold font-serif text-emerald-700 mt-1 block">
-              {normalStock}
-            </span>
-            <span className="text-[10px] text-emerald-600 font-medium mt-0.5 block">
-              Saldo acima do mínimo
-            </span>
-          </div>
-          <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-700">
-            <Check size={20} />
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-3xl shadow-xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Sob Encomenda / Baixo
-            </span>
-            <span className="text-2xl sm:text-3xl font-bold font-serif text-amber-700 mt-1 block">
-              {lowStock + outOfStock}
-            </span>
-            <span className="text-[10px] text-amber-600 font-medium mt-0.5 block">
-              {outOfStock} esgotados no ateliê
-            </span>
-          </div>
-          <div className="w-10 h-10 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-700">
-            <AlertTriangle size={20} />
-          </div>
-        </div>
-      </div>
-
-      {/* FilterBar & Controls */}
-      <div className="space-y-4">
-        <FilterBar
-          search={search}
-          onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
-          searchPlaceholder="Buscar por nome da peça, código ou fornecedor..."
-          filterOptions={[
-            { value: "all", label: "Todas as Categorias" },
-            ...categories.map((c) => ({ value: c, label: c })),
-          ]}
-          selectedFilter={selectedCategory}
-          onFilterChange={(val) => { setSelectedCategory(val); setCurrentPage(1); }}
+      {/* 2. VAULT 4-CARD KPI STRIP */}
+      <MotionReveal>
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <VaultKpiSparkCard
+          id="inv-total"
+          variant="obsidian"
+          icon={<Package size={17} />}
+          label="Total de Insumos"
+          value={totalItems}
+          deltaText={`${itemsWithPhotos} com fotos (${photoCoveragePct}%)`}
+          trend={photoCoveragePct >= 60 ? "up" : "neutral"}
+          sparkData={
+            activeItems.slice(0, 6).map((i) => Math.max(1, i.quantity)).length >= 2
+              ? activeItems.slice(0, 6).map((i) => Math.max(1, i.quantity))
+              : [12, 24, 18, 32, 28, 40]
+          }
+          onActionClick={() => {
+            setSelectedCategory("all");
+            setSelectedStatus("all");
+            setOnlyWithPhotosFilter(false);
+            setCurrentPage(1);
+          }}
         />
 
-        {/* View Mode & Filter Quick Toggles */}
-        <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-2xl shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-          
-          {/* Left: View Mode Switches & Photo Toggle */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center border border-slate-200 rounded-xl p-1 bg-slate-100">
-              <button
-                type="button"
-                onClick={() => setViewMode("catalog")}
-                className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  viewMode === "catalog" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-                title="Catálogo Visual com Fotos Grandes"
-              >
-                <BookOpen size={14} className="text-amber-600" />
-                <span>Catálogo Visual</span>
-              </button>
+        <VaultKpiSparkCard
+          id="inv-value"
+          variant="light"
+          icon={commercialMode ? <Sparkles size={17} /> : <DollarSign size={17} />}
+          label={commercialMode ? "Peças Disponíveis" : "Patrimônio em Estoque"}
+          value={
+            commercialMode
+              ? `${normalStock + lowStock} itens`
+              : `R$ ${valorTotalGeralEstoque.toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`
+          }
+          deltaText={commercialMode ? "Prontas para confecção" : "Custo Médio Ponderado"}
+          trend="up"
+          accentHex="#10B981"
+          sparkData={
+            activeItems.slice(0, 6).map((i) => Math.max(1, (i.quantity || 0) * (i.unitValue || 0))).length >= 2
+              ? activeItems.slice(0, 6).map((i) => Math.max(1, (i.quantity || 0) * (i.unitValue || 0)))
+              : [100, 180, 150, 240, 210, 310]
+          }
+          onActionClick={handleOpenExportPdf}
+          actionTitle="Exportar Catálogo / Posição"
+        />
 
-              <button
-                type="button"
-                onClick={() => setViewMode("cards")}
-                className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  viewMode === "cards" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-                title="Cards Administrativos"
-              >
-                <Grid size={14} />
-                <span>Cards</span>
-              </button>
+        <VaultKpiGaugeCard
+          id="inv-healthy"
+          icon={<Check size={17} />}
+          label="Pronta Entrega / Alto Saldo"
+          value={normalStock}
+          deltaText="Saldo acima do mínimo"
+          trend="up"
+          gaugePercent={healthPct}
+          gaugeTopLabel={`${healthPct}%`}
+          gaugeBottomLabel="Saudável"
+          tone="emerald"
+          onActionClick={() => {
+            setSelectedStatus(selectedStatus === "available" ? "all" : "available");
+            setCurrentPage(1);
+          }}
+          active={selectedStatus === "available"}
+        />
 
+        <VaultKpiGaugeCard
+          id="inv-critical"
+          icon={<AlertTriangle size={17} />}
+          label="Sob Encomenda / Críticos"
+          value={lowStock + outOfStock}
+          deltaText={`${outOfStock} esgotados no ateliê`}
+          trend={lowStock + outOfStock > 0 ? "down" : "up"}
+          gaugePercent={criticalPct}
+          gaugeTopLabel={`${outOfStock}`}
+          gaugeBottomLabel="Zerados"
+          tone={outOfStock > 0 ? "rose" : "amber"}
+          onActionClick={() => {
+            setSelectedStatus(selectedStatus === "critical" ? "all" : "critical");
+            setCurrentPage(1);
+          }}
+          active={selectedStatus === "critical"}
+        />
+      </div>
+      </MotionReveal>
+
+      {/* 3. MIDDLE ANALYTICAL & CATEGORY-TABBED SPLIT ROW */}
+      <MotionReveal inView delay={0.04}>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        <div className="xl:col-span-6">
+          <VaultSplineChartCard
+            title="Saldo Físico vs Estoque Mínimo por Categoria"
+            subtitle="Volume disponível comparado ao patamar de segurança"
+            primaryLabel="Saldo Físico"
+            secondaryLabel="Mínimo Segurança"
+            primaryColor="#84CC16"
+            secondaryColor="#94A3B8"
+            data={categorySplineData}
+            valueFormatter={(v) => v.toLocaleString("pt-BR")}
+            hasSliceNav={allCategorySplineData.length > 6}
+            onPrevSlice={() => setChartOffset((prev) => Math.max(0, prev - 3))}
+            onNextSlice={() =>
+              setChartOffset((prev) =>
+                prev + 6 < allCategorySplineData.length ? prev + 3 : prev
+              )
+            }
+          />
+        </div>
+
+        <div className="xl:col-span-6 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+                  Categorias & Consulta Rápida
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Filtre por grupo de insumos ou acesse direto ficha e saldo
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setViewMode("table")}
-                className={`px-2.5 py-1.5 rounded-lg font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  viewMode === "table" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-700"
-                }`}
-                title="Tabela de Dados com Miniaturas"
+                onClick={handleOpenAdd}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
               >
-                <List size={14} />
-                <span>Tabela</span>
+                + Novo
               </button>
             </div>
 
-            {/* Quick Filter: Somente com Foto */}
-            <button
-              type="button"
-              onClick={() => { setOnlyWithPhotosFilter(!onlyWithPhotosFilter); setCurrentPage(1); }}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
-                onlyWithPhotosFilter
-                  ? "bg-amber-100/70 border-amber-300 text-amber-900 font-bold"
-                  : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-              }`}
-              title="Filtrar matérias-primas que já possuem foto cadastrada"
-            >
-              <ImageIcon size={13} className={onlyWithPhotosFilter ? "text-amber-600" : "text-slate-400"} />
-              <span>Apenas com Foto ({itemsWithPhotos})</span>
-            </button>
-
-            {/* Quick Filter: Apenas Disponíveis */}
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedStatus(selectedStatus === "available" ? "all" : "available");
-                setCurrentPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
-                selectedStatus === "available"
-                  ? "bg-emerald-50 border-emerald-300 text-emerald-800 font-bold"
-                  : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Check size={13} className={selectedStatus === "available" ? "text-emerald-600" : "text-slate-400"} />
-              <span>Apenas Disponíveis</span>
-            </button>
-          </div>
-
-          {/* Right: Batch Selection */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsSelectionMode(!isSelectionMode);
-                setSelectedItemIds([]);
-              }}
-              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs ${
-                isSelectionMode
-                  ? "bg-amber-50 border-amber-300 text-amber-800 font-bold"
-                  : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <CheckSquare size={13} />
-              <span>{isSelectionMode ? "Cancelar Seleção" : "Ações em Lote"}</span>
-            </button>
-
-            {isSelectionMode && selectedItemsCount > 0 && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-700 font-mono">
-                  {selectedItemsCount} {selectedItemsCount === 1 ? 'item' : 'itens'}
-                </span>
-                <Button
-                  size="sm"
-                  onClick={handleOpenBatchAdjust}
-                  leftIcon={<Package size={13} />}
+            {/* Category Tag Buttons */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory("all");
+                  setSelectedStatus("all");
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  selectedCategory === "all" && selectedStatus === "all"
+                    ? "bg-[#11161D] text-white"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+                }`}
+              >
+                Todas ({activeItems.length})
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat);
+                    setCurrentPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    selectedCategory === cat
+                      ? "bg-[#11161D] text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/70"
+                  }`}
                 >
-                  Movimentar em Lote
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() => setShowBatchDeleteModal(true)}
-                  leftIcon={<Trash2 size={13} />}
-                >
-                  Excluir Selecionados
-                </Button>
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Compact High-Density Preview Table */}
+            <div className="border border-slate-200/80 rounded-xl overflow-hidden divide-y divide-slate-100">
+              <div className="hidden sm:grid grid-cols-12 px-3 py-2 bg-slate-50/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                <span className="col-span-5">Insumo / SKU</span>
+                <span className="col-span-2 text-right">Saldo</span>
+                <span className="col-span-2 text-right">{commercialMode ? "Status" : "Unit."}</span>
+                <span className="col-span-3 text-right">Ações</span>
               </div>
-            )}
+              {filteredItems.slice(0, 5).map((item) => {
+                const isCritical = item.quantity === 0;
+                const isLow = item.quantity > 0 && item.quantity <= item.minQuantity;
+
+                return (
+                  <React.Fragment key={item.id}>
+                    {/* Mobile Compact Row (< sm) */}
+                    <div className="sm:hidden flex items-center justify-between gap-2.5 px-3 py-2.5 text-xs hover:bg-slate-50/70 transition-colors">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                          {item.imageUrl ? (
+                            <img
+                              src={item.imageUrl}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package size={13} className="text-slate-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">{item.name}</p>
+                          <div className="flex items-center gap-2 text-[10.5px] font-mono tabular-nums mt-0.5">
+                            <span
+                              className={`font-bold ${
+                                isCritical
+                                  ? "text-rose-600"
+                                  : isLow
+                                  ? "text-amber-700"
+                                  : "text-emerald-700"
+                              }`}
+                            >
+                              {item.quantity} {item.unit}
+                            </span>
+                            {!commercialMode && (
+                              <span className="text-slate-400">· R$ {item.unitValue.toFixed(2)}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetails(item)}
+                          title="Ficha Técnica"
+                          className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                        >
+                          <BarChart2 size={14} />
+                        </button>
+                        {!commercialMode && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenAdjust(item)}
+                            title="Movimentar Saldo"
+                            className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                          >
+                            <ArrowUpDown size={14} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Desktop Grid Row (>= sm) */}
+                    <div className="hidden sm:grid grid-cols-12 items-center px-3 py-2 text-xs hover:bg-slate-50/70 transition-colors">
+                      <div className="col-span-5 flex items-center gap-2 min-w-0 pr-2">
+                        <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200/70 overflow-hidden shrink-0 flex items-center justify-center">
+                          {item.imageUrl ? (
+                            <img
+                              src={item.imageUrl}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Package size={12} className="text-slate-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-slate-900 truncate">{item.name}</p>
+                          <p className="text-[10px] font-mono text-slate-400 truncate">
+                            {item.code || "INS"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div
+                        className={`col-span-2 text-right font-mono tabular-nums font-bold ${
+                          isCritical
+                            ? "text-rose-600"
+                            : isLow
+                            ? "text-amber-700"
+                            : "text-emerald-700"
+                        }`}
+                      >
+                        {item.quantity} {item.unit}
+                      </div>
+
+                      <div className="col-span-2 text-right font-mono tabular-nums text-slate-600">
+                        {commercialMode
+                          ? item.quantity > 0
+                            ? "Disp."
+                            : "Sob enc."
+                          : `R$ ${item.unitValue.toFixed(2)}`}
+                      </div>
+
+                      <div className="col-span-3 flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetails(item)}
+                          title="Ficha Técnica"
+                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                        >
+                          <BarChart2 size={12} />
+                        </button>
+                        {!commercialMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAdjust(item)}
+                              title="Movimentar Saldo"
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                            >
+                              <ArrowUpDown size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(item)}
+                              title="Editar Insumo"
+                              className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                            >
+                              <Edit3 size={12} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+              {filteredItems.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-400">
+                  Nenhum insumo encontrado para o filtro atual.
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
+      </MotionReveal>
 
-      {/* -------------------------------------------------------------
-          VIEW MODE 1: SHOWROOM CATALOG WITH LARGE PHOTOS
-         ------------------------------------------------------------- */}
+      {/* 4. VIEW CONTROLS, QUICK FILTERS & BATCH BAR */}
+      <MotionReveal inView delay={0.06}>
+      <div className="bg-white/95 backdrop-blur-sm border border-slate-200/80 p-3 sm:p-4 rounded-2xl shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center border border-slate-200 rounded-xl p-1 bg-slate-100 overflow-x-auto max-w-full no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setViewMode("catalog")}
+              className={`px-2.5 py-1.5 min-h-[36px] sm:min-h-0 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === "catalog"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+              title="Catálogo Visual com Fotos Grandes"
+            >
+              <BookOpen size={13} />
+              <span>Catálogo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode("cards")}
+              className={`px-2.5 py-1.5 min-h-[36px] sm:min-h-0 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === "cards"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+              title="Cards Administrativos"
+            >
+              <Grid size={13} />
+              <span>Cards</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              className={`px-2.5 py-1.5 min-h-[36px] sm:min-h-0 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === "table"
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+              title="Tabela de Dados com Miniaturas"
+            >
+              <List size={13} />
+              <span>Tabela</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOnlyWithPhotosFilter(!onlyWithPhotosFilter);
+              setCurrentPage(1);
+            }}
+            className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              onlyWithPhotosFilter
+                ? "bg-slate-900 border-slate-900 text-white"
+                : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <ImageIcon size={13} />
+            <span>Com Foto ({itemsWithPhotos})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedStatus(selectedStatus === "available" ? "all" : "available");
+              setCurrentPage(1);
+            }}
+            className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              selectedStatus === "available"
+                ? "bg-emerald-600 border-emerald-600 text-white"
+                : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Check size={13} />
+            <span>Disponíveis</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedStatus(selectedStatus === "critical" ? "all" : "critical");
+              setCurrentPage(1);
+            }}
+            className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              selectedStatus === "critical"
+                ? "bg-rose-600 border-rose-600 text-white"
+                : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <AlertTriangle size={13} />
+            <span>Críticos ({lowStock + outOfStock})</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+          <button
+            type="button"
+            onClick={() => {
+              setIsSelectionMode(!isSelectionMode);
+              setSelectedItemIds([]);
+            }}
+            className={`px-3 py-1.5 min-h-[38px] sm:min-h-0 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              isSelectionMode
+                ? "bg-amber-50 border-amber-300 text-amber-900"
+                : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <CheckSquare size={13} />
+            <span>{isSelectionMode ? "Cancelar Seleção" : "Ações em Lote"}</span>
+          </button>
+
+          {isSelectionMode && selectedItemsCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700 font-mono tabular-nums">
+                {selectedItemsCount} {selectedItemsCount === 1 ? "item" : "itens"}
+              </span>
+              <Button size="sm" onClick={handleOpenBatchAdjust} leftIcon={<Package size={13} />}>
+                Movimentar Lote
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => setShowBatchDeleteModal(true)}
+                leftIcon={<Trash2 size={13} />}
+              >
+                Excluir
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+      </MotionReveal>
+
+      {/* VIEW MODE 1: SHOWROOM CATALOG WITH LARGE PHOTOS */}
       {viewMode === "catalog" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
           {paginatedItems.map((item) => {
             const hasImage = Boolean(item.imageUrl && item.imageUrl.trim() !== "");
             const isAvailable = item.quantity > 0;
@@ -1085,11 +1420,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
             return (
               <div
                 key={item.id}
-                className="bg-white border border-slate-200/80 rounded-3xl p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group"
+                className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs erp-card-hover flex flex-col justify-between group"
               >
                 <div>
-                  {/* Photo Frame Container */}
-                  <div className="relative w-full h-52 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200/70 mb-3.5 flex items-center justify-center">
+                  <div className="relative w-full h-44 sm:h-48 rounded-xl overflow-hidden bg-slate-100 border border-slate-200/70 mb-3.5 flex items-center justify-center">
                     {hasImage ? (
                       <img
                         src={item.imageUrl}
@@ -1098,52 +1432,50 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                     ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-slate-50 to-amber-50/40 flex flex-col items-center justify-center p-4 text-center">
-                        <div className="w-12 h-12 rounded-2xl bg-white/90 border border-slate-200 flex items-center justify-center text-amber-600 mb-2 shadow-2xs">
-                          <Sparkles size={22} />
+                      <div className="w-full h-full bg-slate-50 flex flex-col items-center justify-center p-4 text-center">
+                        <div className="w-11 h-11 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-amber-600 mb-2">
+                          <Sparkles size={20} />
                         </div>
-                        <span className="text-xs font-bold text-slate-700">Sem Foto Cadastrada</span>
-                        <span className="text-[10px] text-slate-400 mt-0.5 font-medium">{item.category}</span>
+                        <span className="text-xs font-semibold text-slate-700">Sem Foto Cadastrada</span>
+                        <span className="text-[10px] text-slate-400 mt-0.5">{item.category}</span>
                       </div>
                     )}
 
-                    {/* Zoom button */}
                     {hasImage && (
                       <button
                         type="button"
                         onClick={() => setZoomedImage({ url: item.imageUrl!, title: item.name })}
-                        className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white transition-opacity opacity-0 group-hover:opacity-100 cursor-pointer shadow-xs"
+                        className="absolute bottom-2 right-2 w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg bg-black/65 hover:bg-black/85 text-white transition-opacity opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer"
                         title="Ampliar Foto"
                       >
                         <Maximize2 size={13} />
                       </button>
                     )}
 
-                    {/* Availability Tag on Top Right */}
                     <div className="absolute top-2.5 right-2.5">
-                      <span className={`px-2.5 py-1 rounded-xl text-[10px] font-bold shadow-xs backdrop-blur-md ${
-                        isAvailable
-                          ? "bg-emerald-600/90 text-white"
-                          : "bg-amber-600/90 text-white"
-                      }`}>
-                        {isAvailable ? "✓ Disponível" : "Sob Encomenda"}
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold shadow-2xs ${
+                          isAvailable
+                            ? "bg-emerald-600 text-white"
+                            : "bg-amber-600 text-white"
+                        }`}
+                      >
+                        {isAvailable ? "Disponível" : "Sob Encomenda"}
                       </span>
                     </div>
 
-                    {/* SKU on Top Left */}
                     <div className="absolute top-2.5 left-2.5">
-                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-white/90 text-slate-700 shadow-3xs">
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-white/95 text-slate-800 shadow-2xs">
                         {item.code || "INS-000"}
                       </span>
                     </div>
                   </div>
 
-                  {/* Item Data */}
-                  <div className="space-y-1.5 px-1">
-                    <span className="text-[10.5px] font-bold text-amber-700 uppercase tracking-wider block">
+                  <div className="space-y-1 px-0.5">
+                    <span className="text-[10.5px] font-semibold text-slate-400 block">
                       {item.category}
                     </span>
-                    <h3 className="font-serif font-bold text-sm text-slate-900 group-hover:text-amber-800 transition-colors line-clamp-2">
+                    <h3 className="font-bold text-sm text-slate-900 group-hover:text-amber-800 transition-colors line-clamp-2">
                       {item.name}
                     </h3>
                     {item.description && (
@@ -1154,13 +1486,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                   </div>
                 </div>
 
-                {/* Bottom Card Footer */}
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 px-1">
+                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 px-0.5">
                   <div>
                     {commercialMode ? (
                       <div>
                         {showStockInCatalog ? (
-                          <span className="text-xs font-mono font-bold text-slate-800 block">
+                          <span className="text-xs font-mono tabular-nums font-bold text-slate-800 block">
                             {item.quantity} {item.unit}
                           </span>
                         ) : (
@@ -1168,27 +1499,26 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                             Pronta Entrega
                           </span>
                         )}
-                        <span className="text-[9.5px] text-slate-400 block">Opção para Personalização</span>
+                        <span className="text-[9.5px] text-slate-400 block">Personalização</span>
                       </div>
                     ) : (
                       <div>
-                        <span className="text-xs font-mono font-bold text-slate-900 block">
+                        <span className="text-xs font-mono tabular-nums font-bold text-slate-900 block">
                           R$ {item.unitValue.toFixed(4)}
                         </span>
-                        <span className="text-[10px] text-slate-400 block font-mono">
+                        <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
                           Saldo: {item.quantity} {item.unit}
                         </span>
                       </div>
                     )}
                   </div>
 
-                  {/* Actions */}
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => handleOpenDetails(item)}
                       title="Ver Ficha Técnica"
-                      className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-amber-700 transition-colors cursor-pointer"
+                      className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
                     >
                       <BarChart2 size={13} />
                     </button>
@@ -1198,7 +1528,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                           type="button"
                           onClick={() => handleOpenAdjust(item)}
                           title="Movimentar Saldo"
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-amber-700 transition-colors cursor-pointer"
+                          className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
                         >
                           <ArrowUpDown size={13} />
                         </button>
@@ -1206,7 +1536,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                           type="button"
                           onClick={() => handleOpenEdit(item)}
                           title="Editar Foto e Insumo"
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+                          className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
                         >
                           <Edit3 size={13} />
                         </button>
@@ -1214,7 +1544,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                           type="button"
                           onClick={() => setDeleteConfirm({ id: item.id, name: item.name })}
                           title="Excluir"
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors cursor-pointer"
+                          className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition-colors cursor-pointer"
                         >
                           <Trash2 size={13} />
                         </button>
@@ -1233,7 +1563,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                 title="Nenhum insumo encontrado"
                 description="Não há insumos cadastrados para os critérios ou filtros selecionados."
                 action={
-                  <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-amber-400" />}>
+                  <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-[#84CC16]" />}>
                     Cadastrar Primeiro Insumo
                   </Button>
                 }
@@ -1243,16 +1573,13 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
         </div>
       )}
 
-      {/* -------------------------------------------------------------
-          VIEW MODE 2: COMPACT ADMINISTRATIVE CARDS
-         ------------------------------------------------------------- */}
+      {/* VIEW MODE 2: COMPACT ADMINISTRATIVE CARDS */}
       {viewMode === "cards" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {paginatedItems.map((item) => (
-            <div key={item.id} className="bg-white border border-slate-200/80 rounded-3xl p-5 shadow-xs flex flex-col justify-between space-y-4">
+            <div key={item.id} className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs erp-card-hover flex flex-col justify-between space-y-4">
               <div className="flex items-start gap-4">
-                {/* Miniature Photo */}
-                <div className="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                <div className="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                   {item.imageUrl ? (
                     <img
                       src={item.imageUrl}
@@ -1274,10 +1601,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                       {item.quantity} {item.unit}
                     </Badge>
                   </div>
-                  <h3 className="font-serif font-bold text-sm text-slate-900 mt-1.5 truncate">{item.name}</h3>
+                  <h3 className="font-bold text-sm text-slate-900 mt-1.5 truncate">{item.name}</h3>
                   <p className="text-[11px] text-slate-500">{item.category}</p>
                   {!commercialMode && (
-                    <p className="text-xs font-mono font-bold text-slate-900 mt-1">
+                    <p className="text-xs font-mono tabular-nums font-bold text-slate-900 mt-1">
                       R$ {item.unitValue.toFixed(4)} / {item.unit}
                     </p>
                   )}
@@ -1290,22 +1617,25 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                 </Button>
                 <div className="flex gap-1.5">
                   <button
+                    type="button"
                     onClick={() => handleOpenAdjust(item)}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
                     title="Ajustar Saldo"
                   >
                     <ArrowUpDown size={13} />
                   </button>
                   <button
+                    type="button"
                     onClick={() => handleOpenEdit(item)}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
                     title="Editar"
                   >
                     <Edit3 size={13} />
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDeleteConfirm({ id: item.id, name: item.name })}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
+                    className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
                     title="Excluir"
                   >
                     <Trash2 size={13} />
@@ -1322,7 +1652,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                 title="Nenhum insumo encontrado"
                 description="Não há insumos cadastrados para os critérios ou filtros selecionados."
                 action={
-                  <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-amber-400" />}>
+                  <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-[#84CC16]" />}>
                     Cadastrar Primeiro Insumo
                   </Button>
                 }
@@ -1332,15 +1662,151 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
         </div>
       )}
 
-      {/* -------------------------------------------------------------
-          VIEW MODE 3: HIGH-DENSITY TABLE WITH PHOTO THUMBNAIL
-         ------------------------------------------------------------- */}
+      {/* VIEW MODE 3: HIGH-DENSITY TABLE WITH MOBILE CARD REINTERPRETATION */}
       {viewMode === "table" && (
-        <div className="bg-white border border-slate-200/80 rounded-3xl shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-2xs overflow-hidden">
+          {/* Mobile List Cards (< md) */}
+          <div className="block md:hidden divide-y divide-slate-100">
+            {filteredItems.length === 0 ? (
+              <div className="p-6">
+                <EmptyState
+                  icon={<Package size={32} className="text-slate-400" />}
+                  title="Nenhum insumo encontrado"
+                  description="Não há insumos cadastrados para os critérios ou filtros selecionados."
+                  action={
+                    <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-[#84CC16]" />}>
+                      Cadastrar Primeiro Insumo
+                    </Button>
+                  }
+                />
+              </div>
+            ) : (
+              paginatedItems.map((item) => {
+                const isLow = item.quantity <= item.minQuantity && item.quantity > 0;
+                const isCritical = item.quantity === 0;
+                const isSelected = selectedItemIds.includes(item.id);
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-4 space-y-3 transition-colors ${isSelected ? "bg-amber-50/40" : "bg-white"}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {isSelectionMode && (
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {
+                              if (isSelected) {
+                                setSelectedItemIds(selectedItemIds.filter((id) => id !== item.id));
+                              } else {
+                                setSelectedItemIds([...selectedItemIds, item.id]);
+                              }
+                            }}
+                            className="w-5 h-5 rounded border-slate-300 text-amber-600 focus:ring-amber-500 cursor-pointer shrink-0"
+                          />
+                        )}
+                        <div
+                          onClick={() => item.imageUrl && setZoomedImage({ url: item.imageUrl, title: item.name })}
+                          className={`w-12 h-12 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center ${
+                            item.imageUrl ? "cursor-pointer" : ""
+                          }`}
+                        >
+                          {item.imageUrl ? (
+                            <img
+                              src={item.imageUrl}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <ImageIcon size={16} className="text-slate-300" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[10px] font-mono font-bold text-slate-500">
+                              {item.code || "INS-000"}
+                            </span>
+                            <span className="text-[10px] text-slate-400 truncate">
+                              · {item.category}
+                            </span>
+                          </div>
+                          <h4 className="font-bold text-xs text-slate-900 truncate mt-0.5">{item.name}</h4>
+                          {item.supplier && (
+                            <p className="text-[10.5px] text-slate-500 truncate">{item.supplier}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <Badge variant={isCritical ? "danger" : isLow ? "warning" : "emerald"} size="sm">
+                        {item.quantity} {item.unit}
+                      </Badge>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-2">
+                        {!commercialMode ? (
+                          <span className="text-xs font-mono tabular-nums font-bold text-slate-900">
+                            R$ {item.unitValue.toFixed(4)}/{item.unit}
+                          </span>
+                        ) : (
+                          <Badge variant={item.status === "active" ? "emerald" : "neutral"} size="sm">
+                            {item.status === "active" ? "Ativo" : "Inativo"}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDetails(item)}
+                          title="Ficha Técnica"
+                          className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                        >
+                          <BarChart2 size={14} />
+                        </button>
+                        {!commercialMode && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenAdjust(item)}
+                              title="Movimentar Saldo"
+                              className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                            >
+                              <ArrowUpDown size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(item)}
+                              title="Editar"
+                              className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 active:bg-slate-100 cursor-pointer"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ id: item.id, name: item.name })}
+                              title="Excluir"
+                              className="w-9 h-9 flex items-center justify-center rounded-lg border border-slate-200 text-rose-600 active:bg-rose-50 cursor-pointer"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/70 text-[10px] font-bold text-slate-400 uppercase tracking-wider font-mono">
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-[10.5px] font-semibold text-slate-500 uppercase tracking-wider">
                   {isSelectionMode && <th className="py-3 px-3 w-10 text-center">Sel</th>}
                   <th className="py-3 px-3 w-14 text-center">Foto</th>
                   <th className="py-3 px-4">Código</th>
@@ -1377,12 +1843,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                         </td>
                       )}
 
-                      {/* Photo Thumbnail */}
                       <td className="py-2.5 px-3 text-center">
                         <div
                           onClick={() => item.imageUrl && setZoomedImage({ url: item.imageUrl, title: item.name })}
-                          className={`w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden mx-auto flex items-center justify-center ${
-                            item.imageUrl ? "cursor-pointer hover:ring-2 hover:ring-amber-500/40" : ""
+                          className={`w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden mx-auto flex items-center justify-center ${
+                            item.imageUrl ? "cursor-pointer hover:ring-2 hover:ring-slate-400" : ""
                           }`}
                           title={item.imageUrl ? "Clique para ampliar foto" : "Sem foto cadastrada"}
                         >
@@ -1400,15 +1865,15 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                       </td>
 
                       <td className="py-3 px-4 font-mono font-bold text-slate-500">{item.code || "INS-000"}</td>
-                      <td className="py-3 px-4 font-bold text-slate-900">{item.name}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-900">{item.name}</td>
                       <td className="py-3 px-4 text-slate-600">{item.category}</td>
                       <td className="py-3 px-4 text-slate-500">{item.supplier || "—"}</td>
                       {!commercialMode && (
-                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
                           R$ {item.unitValue.toFixed(4)}
                         </td>
                       )}
-                      <td className="py-3 px-4 text-center font-mono">
+                      <td className="py-3 px-4 text-center font-mono tabular-nums">
                         <Badge variant={isCritical ? "danger" : isLow ? "warning" : "emerald"} size="sm">
                           {item.quantity} {item.unit}
                         </Badge>
@@ -1423,14 +1888,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                           <button
                             onClick={() => handleOpenDetails(item)}
                             title="Ficha Técnica & Rastreabilidade"
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-amber-700 cursor-pointer transition-colors"
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer transition-colors"
                           >
                             <BarChart2 size={13} />
                           </button>
                           <button
                             onClick={() => handleOpenAdjust(item)}
                             title="Movimentar Saldo"
-                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-amber-700 cursor-pointer transition-colors"
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer transition-colors"
                           >
                             <ArrowUpDown size={13} />
                           </button>
@@ -1461,7 +1926,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
                         title="Nenhum insumo encontrado"
                         description="Não há insumos cadastrados para os critérios ou filtros selecionados."
                         action={
-                          <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-amber-400" />}>
+                          <Button size="sm" onClick={handleOpenAdd} leftIcon={<Plus size={14} className="text-[#84CC16]" />}>
                             Cadastrar Primeiro Insumo
                           </Button>
                         }
@@ -1482,10 +1947,145 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
         totalItems={filteredItems.length}
         itemsPerPage={itemsPerPage}
         onPageChange={setCurrentPage}
-        onItemsPerPageChange={(val) => { setItemsPerPage(val); setCurrentPage(1); }}
+        onItemsPerPageChange={(val) => {
+          setItemsPerPage(val);
+          setCurrentPage(1);
+        }}
         labelSingular="matéria-prima"
         labelPlural="matérias-primas"
       />
+
+      {/* 5. BOTTOM 3-COLUMN ACTIONABLE BENTO (Vault Pattern) */}
+      <MotionReveal inView delay={0.05}>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Column 1: Movimentações Recentes */}
+        <div className="md:col-span-2 lg:col-span-5 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+              Movimentações Recentes
+            </h3>
+            <span className="text-xs font-mono text-slate-400">
+              {recentMovements.length} registros
+            </span>
+          </div>
+
+          <div className="divide-y divide-slate-100 border border-slate-200/70 rounded-xl overflow-hidden">
+            {recentMovements.map((mov) => {
+              const isOut = mov.type === "saida" || mov.type === "perda";
+              return (
+                <button
+                  key={mov.id}
+                  type="button"
+                  onClick={() => handleOpenDetails(mov.item)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs hover:bg-slate-50 transition-colors cursor-pointer text-left"
+                >
+                  <div className="min-w-0 pr-2">
+                    <p className="font-semibold text-slate-900 truncate">{mov.item.name}</p>
+                    <p className="text-[10.5px] text-slate-500 truncate">
+                      {mov.reason || mov.type}
+                    </p>
+                  </div>
+                  <span
+                    className={`font-mono tabular-nums font-bold shrink-0 ${
+                      isOut ? "text-rose-600" : "text-emerald-700"
+                    }`}
+                  >
+                    {isOut ? "-" : "+"}
+                    {Math.abs(mov.amount)} {mov.item.unit}
+                  </span>
+                </button>
+              );
+            })}
+            {recentMovements.length === 0 && (
+              <div className="p-6 text-center text-xs text-slate-400">
+                Nenhuma movimentação registrada recentemente.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Column 2: Vault Recommendation Card */}
+        <div className="md:col-span-1 lg:col-span-3">
+          <VaultRecommendationCard
+            title="Recomendação de Reposição"
+            description={
+              restockQueue.length > 0
+                ? "Insumos com saldo físico igual ou inferior ao mínimo de segurança configurado."
+                : "Todos os insumos ativos estão acima do nível mínimo de segurança."
+            }
+            metricValue={`${restockQueue.length} ${restockQueue.length === 1 ? "Insumo" : "Insumos"}`}
+            metricLabel={`${outOfStock} zerados`}
+            trendData={
+              allCategorySplineData.map((d) => Math.max(1, d.primary)).length >= 2
+                ? allCategorySplineData.map((d) => Math.max(1, d.primary))
+                : [18, 22, 19, 27, 30, 36]
+            }
+            primaryLabel="Ver Críticos"
+            onPrimaryClick={() => {
+              setSelectedStatus("critical");
+              setCurrentPage(1);
+            }}
+            secondaryLabel={isSelectionMode ? "Movimentar Lote" : "Exportar PDF"}
+            onSecondaryClick={() => {
+              if (isSelectionMode && selectedItemIds.length > 0) handleOpenBatchAdjust();
+              else handleOpenExportPdf();
+            }}
+          />
+        </div>
+
+        {/* Column 3: Aguardando Reposição Watchlist */}
+        <div className="md:col-span-1 lg:col-span-4 bg-white border border-slate-200/80 rounded-2xl p-5 shadow-2xs flex flex-col justify-between space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+              Aguardando Reposição
+            </h3>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStatus("critical");
+                setCurrentPage(1);
+              }}
+              className="text-xs font-semibold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer"
+            >
+              <span>Ver Todos</span>
+              <ArrowRight size={12} />
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            {restockQueue.slice(0, 4).map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-slate-200/70 bg-slate-50/40"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 truncate">{item.name}</p>
+                  <p
+                    className={`text-[10.5px] font-mono tabular-nums ${
+                      item.quantity === 0 ? "text-rose-600 font-bold" : "text-amber-700"
+                    }`}
+                  >
+                    Saldo: {item.quantity} / mín. {item.minQuantity} {item.unit}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAdjust(item)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-900 hover:text-white text-xs font-semibold text-slate-700 transition-colors cursor-pointer shrink-0"
+                >
+                  Repor
+                </button>
+              </div>
+            ))}
+            {restockQueue.length === 0 && (
+              <div className="py-8 text-center text-xs text-slate-400">
+                Estoque abastecido acima do mínimo em todas as categorias.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+      </MotionReveal>
 
       {/* PHOTO ZOOM MODAL */}
       {zoomedImage && (
@@ -1494,22 +2094,23 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ initialFilter }) =
           onClick={() => setZoomedImage(null)}
         >
           <div
-            className="bg-white rounded-3xl p-4 max-w-lg w-full space-y-3 shadow-2xl animate-scale-in"
+            className="bg-white/98 backdrop-blur-md rounded-2xl p-4 max-w-lg w-full space-y-3 shadow-2xl animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h4 className="font-serif font-bold text-sm text-slate-900 truncate">
+              <h4 className="font-bold text-sm text-slate-900 truncate pr-2">
                 {zoomedImage.title}
               </h4>
               <button
                 type="button"
                 onClick={() => setZoomedImage(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                aria-label="Fechar ampliação"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer shrink-0"
               >
                 ✕
               </button>
             </div>
-            <div className="w-full h-80 rounded-2xl overflow-hidden bg-slate-100 flex items-center justify-center">
+            <div className="w-full h-80 rounded-xl overflow-hidden bg-slate-100 flex items-center justify-center">
               <img
                 src={zoomedImage.url}
                 alt={zoomedImage.title}

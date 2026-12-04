@@ -31,27 +31,64 @@ export async function POST(request: Request) {
   if (roleError) return roleError;
 
   const body = await request.json().catch(() => ({}));
-  const { name, category, code, description, supplier, unit, weightG, quantity, minQuantity, unitValue, calcMethod, notes } = body;
+  const {
+    id,
+    name,
+    category,
+    code,
+    description,
+    supplier,
+    unit,
+    purchaseUnit,
+    stockUnit,
+    consumptionUnit,
+    packageQty,
+    packageWeightG,
+    conversionFactor,
+    weightG,
+    quantity,
+    minQuantity,
+    unitValue,
+    calcMethod,
+    materialType,
+    dimensions,
+    imageUrl,
+    purchaseUrl,
+    notes,
+    movements,
+    status,
+  } = body;
   if (!name || !code || unitValue === undefined || quantity === undefined) {
     return Response.json({ error: 'Validation', message: 'Nome, código, quantidade e preço unitário são obrigatórios.' }, { status: 400 });
   }
 
   const newItem = {
-    id: 'm' + Date.now(),
+    id: id || 'm' + Date.now(),
     tenantId,
     name,
     category: category || 'Outros',
     code,
     description: description || '',
     supplier: supplier || '',
-    unit: unit || 'unidade',
+    unit: unit || stockUnit || 'unidade',
+    purchaseUnit: purchaseUnit || unit || 'unidade',
+    stockUnit: stockUnit || unit || 'unidade',
+    consumptionUnit: consumptionUnit || unit || 'unidade',
+    packageQty: Number(packageQty) || 1,
+    packageWeightG: Number(packageWeightG) || 0,
+    conversionFactor: Number(conversionFactor) || 1,
     weightG: Number(weightG) || 0,
     quantity: Number(quantity) || 0,
     minQuantity: Number(minQuantity) || 0,
     unitValue: Number(unitValue) || 0,
     calcMethod: calcMethod || 'fixed',
+    materialType: materialType || '',
+    dimensions: dimensions || '',
+    imageUrl: imageUrl || '',
+    purchaseUrl: purchaseUrl || '',
     notes: notes || '',
-    status: 'active',
+    movements: Array.isArray(movements) ? movements : [],
+    status: status || 'active',
     createdAt: new Date().toISOString(),
   };
 
